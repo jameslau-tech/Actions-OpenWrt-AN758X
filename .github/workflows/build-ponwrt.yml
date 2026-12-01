@@ -67,17 +67,7 @@ on:
         default: 'nokia_xg-040g-mf-ubi'
         type: choice
         options:
-          - fiberhome_hg5585f-cu
-          - fiberhome_hg5585f-ct
-          - fiberhome_hg5382a
-          - gemtek_xg2010g
           - nokia_xg-040g-md-ubi
-          - nokia_xg-040g-tf-ubi
-          - unionman_ung00a
-          - znxt_zn504xg-d
-          - znxt_zn515xg-d
-          - h3c_hm2004-du
-          - nokia_xg-040g-mf
           - nokia_xg-040g-mf-ubi
           - all
       proxy:
@@ -87,9 +77,8 @@ on:
         type: choice
         options:
           - ''
-          - openclash
+          - nikki-concord
           - daeuniverse-both   # 新框架，双核心
-          - daeuniverse-dae    # 新框架，仅 dae
           - daeuniverse-honk   # 新框架，仅 honk
       disable_packages:
         description: '要禁用的包（空格分隔，例: nano htop tcpdump）'
