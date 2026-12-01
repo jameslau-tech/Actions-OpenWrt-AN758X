@@ -626,8 +626,9 @@ jobs:
           set -euo pipefail
           echo ">>> 计划禁用: ${DISABLE_PACKAGES:-<无>}"
           # ---- bare 变体：连代理依赖的附加插件一起禁用 ----
+          #    DISABLE_PACKAGES="${DISABLE_PACKAGES} acme-acmesh-dnsapi luci-app-acme luci-ssl-openssl luci-app-ddns-go luci-app-uhttpd"     
           if [ "${PROXY_VARIANT:-bare}" = "bare" ]; then
-             DISABLE_PACKAGES="${DISABLE_PACKAGES} acme-acmesh-dnsapi luci-app-acme luci-ssl-openssl luci-app-ddns-go luci-app-uhttpd"
+             DISABLE_PACKAGES="${DISABLE_PACKAGES} "
              echo "bare 变体：追加禁用附加插件 (acme/ddns-go/uhttpd 等)"
           fi
           for name in $DISABLE_PACKAGES; do
@@ -663,8 +664,8 @@ jobs:
           make defconfig 2>&1 | tail -5
 
           # 定制简体中文翻译安装包
-          #chmod +x "$GITHUB_WORKSPACE/$DIY_P3_SH"
-          #"$GITHUB_WORKSPACE/$DIY_P3_SH"
+          chmod +x "$GITHUB_WORKSPACE/$DIY_P3_SH"
+          "$GITHUB_WORKSPACE/$DIY_P3_SH"
           # 如果不要精简简体中文翻译包的话，下面重新 make defconfig就好
           #make defconfig
           
@@ -923,8 +924,8 @@ jobs:
           echo 'CONFIG_CCACHE=y' >> .config
           make defconfig >/dev/null 2>&1 || true
           # 定制中文翻译包 (make it, just remove # on line 888/889)
-          #chmod +x "$GITHUB_WORKSPACE/$DIY_P3_SH"
-          #"$GITHUB_WORKSPACE/$DIY_P3_SH"
+          chmod +x "$GITHUB_WORKSPACE/$DIY_P3_SH"
+          "$GITHUB_WORKSPACE/$DIY_P3_SH"
 
           # 2) 缺二进制就补装（ccache 依赖 xxhash → cmake，首次会多花几分钟）
           if [ ! -x staging_dir/host/bin/ccache ]; then
