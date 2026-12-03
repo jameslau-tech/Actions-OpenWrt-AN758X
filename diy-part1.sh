@@ -189,6 +189,26 @@ log "  ✅ 子包提升完成: ${PROMOTED_NAMES[*]}（临时容器已清理）"
 endgroup
 
 # ------------------------------------------------------------------
+# FlowCone：官方提供 openwrt/{flowcone,nat6,luci-app-flowcone} 三个包目录
+# ⚠ 必须在「重建包索引」之前复制，否则 defconfig 静默剔除 =y
+# ------------------------------------------------------------------
+group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
+if [ ! -d "$PKG_DIR/flowcone" ]; then
+    SRC_FC="$PKG_DIR/.flowcone-src"
+    rm -rf "$SRC_FC"
+    clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
+    for sub in flowcone nat6 luci-app-flowcone; do
+        [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
+            || die "FlowCone 仓库结构已变：openwrt/$sub 缺失"
+        rm -rf "$PKG_DIR/$sub"
+        cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
+    done
+    rm -rf "$SRC_FC"
+    log " ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
+fi
+endgroup
+
+# ------------------------------------------------------------------
 # 预放 honk-core.bin：Makefile 检测到已有产物会直接复用，
 # 跳过 zig/bpf-linker/cargo 工具链校验和源码编译
 # ------------------------------------------------------------------
