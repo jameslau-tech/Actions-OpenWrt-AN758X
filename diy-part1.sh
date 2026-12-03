@@ -14,20 +14,20 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 readonly SCRIPT_START=$(date +%s)
-readonly PKG_DIR="$(pwd)/package/custom"        # 绝对路径，中途 cd 不失效
+readonly PKG_DIR="$(pwd)/package/custom"   # 绝对路径，中途 cd 不失效
 readonly PKGINFO="tmp/.packageinfo"
 
 # ---------------------------------------------------------
 # 插件开关（显式声明每一个，避免未定义变量）
 # ---------------------------------------------------------
-readonly ADD_AIROHA_NPU=true        # luci-app-airoha-npu（Airoha SoC 状态页）
-readonly ADD_PASSWALL=false         # luci-app-passwall（含依赖源）
-readonly ADD_OPENCLASH=false        # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
-readonly ADD_MOSDNS=false           # luci-app-mosdns + v2ray-geodata
-readonly ADD_LUCKY=false            # luci-app-lucky（DDNS + socat）
-readonly ADD_TAILSCALE=false        # luci-app-tailscale
-readonly ADD_OPENLIST=false         # luci-app-openlist2（alist/openlist 挂载）
-readonly ADD_SMARTDNS=false         # luci-app-smartdns
+readonly ADD_AIROHA_NPU=true   # luci-app-airoha-npu（Airoha SoC 状态页）
+readonly ADD_PASSWALL=false    # luci-app-passwall（含依赖源）
+readonly ADD_OPENCLASH=false   # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
+readonly ADD_MOSDNS=false      # luci-app-mosdns + v2ray-geodata
+readonly ADD_LUCKY=false       # luci-app-lucky（DDNS + socat）
+readonly ADD_TAILSCALE=false   # luci-app-tailscale
+readonly ADD_OPENLIST=false    # luci-app-openlist2（alist/openlist 挂载）
+readonly ADD_SMARTDNS=false    # luci-app-smartdns
 
 # ---------------------------------------------------------
 # 插件清单——"开关 + 仓库 + 目录 + 分支"集中在这里
@@ -68,20 +68,17 @@ retry() {
 clone() {
   # clone <url> <dest> [branch] [filter]
   local url="$1" dir="$2" br="${3:-}" filter="${4:---depth=1}"
-
   # 目录里含 .git 才算"已克隆"，半成品目录清掉重来
   if [ -d "$dir/.git" ]; then
     log "  ↷ 已存在，跳过: $dir"
     return 0
   fi
   rm -rf "$dir"
-
   local log_file
   log_file="$(mktemp /tmp/clone-XXXXXX.log)"
   local args=(git clone --progress $filter)
   [ -n "$br" ] && args+=(-b "$br")
   args+=("$url" "$dir")
-
   log "  ⤓ $(basename "$url") -> $dir"
   if ! retry 1 3 "${args[@]}" >"$log_file" 2>&1; then
     echo "--- git clone 失败，完整日志 ---" >&2
@@ -91,7 +88,6 @@ clone() {
     return 1
   fi
   rm -f "$log_file"
-
   if [ ! -f "$dir/Makefile" ]; then
     log "  ⚠ $dir 无根 Makefile，视为源仓库/子包容器"
   fi
@@ -129,7 +125,6 @@ if [ "$ADD_PASSWALL" = "true" ] && [ -d "$PKG_DIR/openwrt-passwall/luci-app-pass
   rm -rf "$PKG_DIR/openwrt-passwall/luci-app-passwall2"
   log "  ✂ 已剔除 luci-app-passwall2"
 fi
-
 (( ${#FAILED_PKGS[@]} == 0 )) || die "以下插件克隆失败: ${FAILED_PKGS[*]}"
 
 group "清理重复嵌套目录"
@@ -148,18 +143,18 @@ endgroup
 # ================================================================
 # 覆盖 feeds/luci 中的 dae / honk，集成 luci-app-daeuniverse
 # ⚠ 必须放在「重建包索引」之前，否则 prepare-tmpinfo 扫不到，
-#    defconfig 会把 .config 里的 =y 静默剔除
+#   defconfig 会把 .config 里的 =y 静默剔除
 #
 # QiuSimons 仓库结构（容器无根 Makefile，子包带 Makefile）：
-#   dae/  honk/  luci-app-daeuniverse/
+#   dae/ honk/ luci-app-daeuniverse/
 # 注意子包 luci-app-daeuniverse 与仓库同名，因此容器必须用
 # 临时目录名 clone，子包搬完后删容器，避免"mv 目录进自身"冲突。
 # ================================================================
 group "集成 luci-app-daeuniverse（覆盖 feeds 中的 dae / honk）"
 rm -rf feeds/luci/applications/luci-app-dae feeds/luci/applications/luci-app-honk
 rm -rf feeds/packages/net/dae feeds/packages/net/honk
-rm -rf package/feeds/*/dae package/feeds/*/honk package/feeds/*/luci-app-dae package/feeds/*/luci-app-honk
-
+rm -rf package/feeds/*/dae package/feeds/*/honk \
+       package/feeds/*/luci-app-dae package/feeds/*/luci-app-honk
 SRC="$PKG_DIR/.daeuniverse-src"
 rm -rf "$SRC"
 clone https://github.com/QiuSimons/luci-app-daeuniverse.git "$SRC" "" --depth=1
@@ -173,7 +168,7 @@ PROMOTED_NAMES=()
 for sub in "$SRC"/*/; do
   sub="${sub%/}"
   name="$(basename "$sub")"
-  case "$name" in .*) continue ;; esac          # 跳过隐藏目录
+  case "$name" in .*) continue ;; esac   # 跳过隐藏目录
   [ -f "$sub/Makefile" ] || continue
   rm -rf "$PKG_DIR/$name"
   mv "$sub" "$PKG_DIR/$name"
@@ -181,30 +176,29 @@ for sub in "$SRC"/*/; do
   PROMOTED_NAMES+=("$name")
   promoted=$((promoted + 1))
 done
-
 (( promoted > 0 )) || die "daeuniverse 仓库未找到任何带 Makefile 的子包，仓库结构可能已变"
-
 rm -rf "$SRC"
 log "  ✅ 子包提升完成: ${PROMOTED_NAMES[*]}（临时容器已清理）"
 endgroup
 
 # ------------------------------------------------------------------
 # FlowCone：官方提供 openwrt/{flowcone,nat6,luci-app-flowcone} 三个包目录
-# ⚠ 必须在「重建包索引」之前复制，否则 defconfig 静默剔除 =y
+# ⚠ 必须放在「重建包索引」之前复制，否则 defconfig 静默剔除 =y
 # ------------------------------------------------------------------
 group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
 if [ ! -d "$PKG_DIR/flowcone" ]; then
-    SRC_FC="$PKG_DIR/.flowcone-src"
-    rm -rf "$SRC_FC"
-    clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
-    for sub in flowcone nat6 luci-app-flowcone; do
-        [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
-            || die "FlowCone 仓库结构已变：openwrt/$sub 缺失"
-        rm -rf "$PKG_DIR/$sub"
-        cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
-    done
-    rm -rf "$SRC_FC"
-    log " ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
+  SRC_FC="$PKG_DIR/.flowcone-src"
+  rm -rf "$SRC_FC"
+  clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
+  for sub in flowcone nat6 luci-app-flowcone; do
+    [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
+      || die "FlowCone 仓库结构已变：openwrt/$sub/Makefile 缺失"
+    rm -rf "$PKG_DIR/$sub"
+    cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
+    log "  ⇪ 已就位: $sub"
+  done
+  rm -rf "$SRC_FC"
+  log "  ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
 fi
 endgroup
 
@@ -256,15 +250,15 @@ fi
 # OpenClash update to latest version
 rm -rf feeds/luci/applications/luci-app-openclash
 git clone --depth=1 -b dev https://github.com/vernesong/OpenClash.git \
-          feeds/luci/applications/luci-app-openclash
+  feeds/luci/applications/luci-app-openclash
 
 group "重建包索引"
 # 必须连 stamp 一起删：prepare-tmpinfo 有 scan_unchanged 优化，
 # stamp 不删的话索引不会真正重建
 rm -rf tmp/info/.packageinfo-* tmp/info/.files-packageinfo.mk
-rm -f tmp/.packageinfo tmp/.targetinfo
-rm -f tmp/info/.scan-packageinfo.stamp tmp/info/.scan-targetinfo.stamp
-rm -f tmp/.config-package.in tmp/.config-target.in
+rm -f  tmp/.packageinfo tmp/.targetinfo
+rm -f  tmp/info/.scan-packageinfo.stamp tmp/info/.scan-targetinfo.stamp
+rm -f  tmp/.config-package.in tmp/.config-target.in
 make -s prepare-tmpinfo OPENWRT_BUILD= 2>&1 | tail -5 || true
 [ -s "$PKGINFO" ] || die "$PKGINFO 为空，prepare-tmpinfo 失败"
 log "  ✅ tmp/.packageinfo 共 $(grep -c '^Package: ' "$PKGINFO") 个包"
@@ -290,10 +284,10 @@ endgroup
 
 group "必装插件硬校验"
 # config 里已写 =y 的包都必须出现在索引里，否则 defconfig 会静默剔除
-CRITICAL_PKGS=(luci-app-airoha-npu luci-app-daeuniverse)
-
+# 【修正】追加 FlowCone 三件套进必装清单
+CRITICAL_PKGS=(luci-app-airoha-npu luci-app-daeuniverse
+               flowcone nat6 luci-app-flowcone)
 [ -f feeds/luci/luci.mk ] || die "feeds/luci/luci.mk 缺失，LuCI app 无法解析"
-
 HARD_MISS=()
 for r in "${CRITICAL_PKGS[@]}"; do
   grep -qx "Package: $r" "$PKGINFO" || HARD_MISS+=("$r")
@@ -319,6 +313,21 @@ if (( ${#FAM_MISS[@]} > 0 )); then
   exit 1
 fi
 log "  ✅ daeuniverse 家族包就绪: ${DAEU_FAMILY[*]}"
+
+# 【新增】FlowCone 家族专项兜底（与 CRITICAL_PKGS 二重保险，
+# 结构变化 / 目录名不匹配时给出定向提示）
+FLOWCONE_FAMILY=(flowcone nat6 luci-app-flowcone)
+FC_MISS=()
+for r in "${FLOWCONE_FAMILY[@]}"; do
+  grep -qx "Package: $r" "$PKGINFO" || FC_MISS+=("$r")
+done
+if (( ${#FC_MISS[@]} > 0 )); then
+  for m in "${FC_MISS[@]}"; do
+    echo "::error::FlowCone 家族包 $m 未进索引（检查 $PKG_DIR/$m/Makefile 是否存在及包名是否匹配）"
+  done
+  exit 1
+fi
+log "  ✅ FlowCone 家族包就绪: ${FLOWCONE_FAMILY[*]}"
 endgroup
 
 # ================================================================
@@ -334,6 +343,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
     echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
     echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
+    echo "| FlowCone 家族 | ✅ 就绪（${FLOWCONE_FAMILY[*]}） |"
     echo "| 耗时 | $(( $(date +%s) - SCRIPT_START ))s |"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
