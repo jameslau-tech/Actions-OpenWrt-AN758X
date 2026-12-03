@@ -301,6 +301,17 @@ fi
 log "  ✅ daeuniverse 家族包就绪: ${DAEU_FAMILY[*]}"
 endgroup
 
+# FlowCone：官方提供 openwrt/{flowcone,nat6,luci-app-flowcone} 三个包目录
+FLOWCONE_DIR="$BUILD_ROOT/openwrt/package"
+if [ ! -d "$FLOWCONE_DIR/flowcone" ]; then
+    echo ">>> 克隆 FlowCone 并复制 OpenWrt 包目录"
+    git clone --depth=1 https://github.com/QiuSimons/FlowCone.git /tmp/FlowCone
+    cp -r /tmp/FlowCone/openwrt/flowcone "$FLOWCONE_DIR/flowcone"
+    cp -r /tmp/FlowCone/openwrt/nat6 "$FLOWCONE_DIR/nat6"
+    cp -r /tmp/FlowCone/openwrt/luci-app-flowcone "$FLOWCONE_DIR/luci-app-flowcone"
+    rm -rf /tmp/FlowCone
+fi
+
 # ================================================================
 # 输出 GitHub Step Summary，Actions 页面直接看结果
 # ================================================================
