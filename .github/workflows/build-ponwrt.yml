@@ -267,11 +267,11 @@ jobs:
           # FlowCone 要求: CONFIG_BPF=y / CONFIG_BPF_SYSCALL=y / CONFIG_NET_CLS_ACT=y
           # README 明确说当前数据面无需内核 BTF（CONFIG_DEBUG_INFO_BTF 可不开）
           GEN_CONF="target/linux/generic/config-6.18"
-          for sym in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_NET_CLS_ACT; do
-              sed -i -e "/^${sym}=/d" -e "/^# ${sym} is not set\$/d" "$GEN_CONF"
-              echo "${sym}=y" >> "$GEN_CONF"
-          done
-          echo "✅ FlowCone 内核符号已注入 generic config (BPF/BPF_SYSCALL/NET_CLS_ACT)"
+          #for sym in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_NET_CLS_ACT; do
+          #    sed -i -e "/^${sym}=/d" -e "/^# ${sym} is not set\$/d" "$GEN_CONF"
+          #    echo "${sym}=y" >> "$GEN_CONF"
+          #done
+          #echo "✅ FlowCone 内核符号已注入 generic config (BPF/BPF_SYSCALL/NET_CLS_ACT)"
   
           # ---------- 1) 平台无关：generic 层写 BBR1，覆盖 an7581/an7583 ----------
           sed -i -e '/^CONFIG_TCP_CONG_BBR1=/d' \
@@ -630,19 +630,18 @@ jobs:
           echo "✅ 代理变体注入完成: $VARIANT"
 
           # ---------- FlowCone（所有变体通用，官方三件套）----------
-          inject_flowcone() {
-              # 官方三件套：主程序 + nat6 依赖 + LuCI 界面
-              for p in flowcone nat6 luci-app-flowcone; do
-                  grep -q "^CONFIG_PACKAGE_${p}=y" .config || echo "CONFIG_PACKAGE_${p}=y" >> .config
-              done
+          #inject_flowcone() {
+          #    # 官方三件套：主程序 + nat6 依赖 + LuCI 界面
+          #    for p in flowcone nat6 luci-app-flowcone; do
+          #        grep -q "^CONFIG_PACKAGE_${p}=y" .config || echo "CONFIG_PACKAGE_${p}=y" >> .config
+          #    done
               # eBPF 内核符号（bare 变体也需要，与 dae 依赖复用）
-              for k in KERNEL_DEBUG_INFO_BTF KERNEL_CGROUP_BPF KERNEL_BPF_EVENTS \
-                       KERNEL_KPROBES KERNEL_KPROBE_EVENTS; do
-                  grep -q "^CONFIG_${k}=y" .config || echo "CONFIG_${k}=y" >> .config
-              done
-          }
-          inject_flowcone
-
+           #   for k in KERNEL_DEBUG_INFO_BTF KERNEL_CGROUP_BPF KERNEL_BPF_EVENTS \
+           #            KERNEL_KPROBES KERNEL_KPROBE_EVENTS; do
+           #       grep -q "^CONFIG_${k}=y" .config || echo "CONFIG_${k}=y" >> .config
+           #   done
+          #}
+          #inject_flowcone
     
       # =========================================================
       # 8.7 动态禁用不需要的软件包
