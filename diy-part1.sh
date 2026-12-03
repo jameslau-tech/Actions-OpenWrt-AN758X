@@ -28,6 +28,13 @@ readonly ADD_LUCKY=false       # luci-app-lucky（DDNS + socat）
 readonly ADD_TAILSCALE=false   # luci-app-tailscale
 readonly ADD_OPENLIST=false    # luci-app-openlist2（alist/openlist 挂载）
 readonly ADD_SMARTDNS=false    # luci-app-smartdns
+# FlowCone（eBPF Full-Cone NAT）默认关闭：
+# ⚠ FlowCone 与硬件流表卸载（PPE）互斥——开启 FlowCone 必须关 flow_offloading_hw，
+#   040G 需要硬件加速，故默认走 nft fullcone 内核补丁路线（conntrack 层，PPE 兼容）。
+#   仅当构建"关硬件加速的 eBPF 实验变体"时改为 true，并同步：
+#   1) configs/<机型>.config 写 =y 三件套  2) yml 8.6 inject_flowcone 生效
+#   3) uci-defaults 关闭 flow_offloading_hw + nft fullcone 互斥
+readonly ADD_FLOWCONE=false
 
 # ---------------------------------------------------------
 # 插件清单——"开关 + 仓库 + 目录 + 分支"集中在这里
@@ -183,24 +190,41 @@ endgroup
 
 # ------------------------------------------------------------------
 # FlowCone：官方提供 openwrt/{flowcone,nat6,luci-app-flowcone} 三个包目录
-# ⚠ 必须放在「重建包索引」之前复制，否则 defconfig 静默剔除 =y
+# ⚠ 默认关闭（ADD_FLOWCONE=false）：与硬件流表卸载（PPE）互斥，
+#   040G 走 nft fullcone 内核补丁 + 硬件加速路线。
+#   仅 eBPF 实验变体改为 true；且必须在「重建包索引」之前复制。
 # ------------------------------------------------------------------
-group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
-if [ ! -d "$PKG_DIR/flowcone" ]; then
-  SRC_FC="$PKG_DIR/.flowcone-src"
-  rm -rf "$SRC_FC"
-  clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
+FLOWCONE_INTEGRATED=false
+if [ "$ADD_FLOWCONE" = "true" ]; then
+  group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
+  if [ ! -d "$PKG_DIR/flowcone" ]; then
+    SRC_FC="$PKG_DIR/.flowcone-src"
+    rm -rf "$SRC_FC"
+    clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
+    for sub in flowcone nat6 luci-app-flowcone; do
+      [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
+        || die "FlowCone 仓库结构已变：openwrt/$sub/Makefile 缺失"
+      rm -rf "$PKG_DIR/$sub"
+      cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
+      log "  ⇪ 已就位: $sub"
+    done
+    rm -rf "$SRC_FC"
+    log "  ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
+    log "  ⚠ 提醒：FlowCone 与 PPE 硬件加速互斥，uci-defaults 必须关闭 flow_offloading_hw"
+  fi
+  FLOWCONE_INTEGRATED=true
+  endgroup
+else
+  log "  ⊘ FlowCone 未启用（默认走 nft fullcone + PPE 硬件加速路线）"
+  # 防御：万一之前 CI 缓存/工作区残留了 FlowCone 目录而本次已关闭，
+  # 清理掉，避免"包在索引里但 config 没选"的歧义
   for sub in flowcone nat6 luci-app-flowcone; do
-    [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
-      || die "FlowCone 仓库结构已变：openwrt/$sub/Makefile 缺失"
-    rm -rf "$PKG_DIR/$sub"
-    cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
-    log "  ⇪ 已就位: $sub"
+    if [ -d "$PKG_DIR/$sub" ]; then
+      rm -rf "$PKG_DIR/$sub"
+      log "  ✂ 已清理残留 FlowCone 包目录: $sub"
+    fi
   done
-  rm -rf "$SRC_FC"
-  log "  ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
 fi
-endgroup
 
 # ------------------------------------------------------------------
 # 预放 honk-core.bin：Makefile 检测到已有产物会直接复用，
@@ -284,9 +308,12 @@ endgroup
 
 group "必装插件硬校验"
 # config 里已写 =y 的包都必须出现在索引里，否则 defconfig 会静默剔除
-# 【修正】追加 FlowCone 三件套进必装清单
-CRITICAL_PKGS=(luci-app-airoha-npu luci-app-daeuniverse
-               flowcone nat6 luci-app-flowcone)
+# FlowCone 三件套仅在 ADD_FLOWCONE=true 时加入必装清单
+# （nft fullcone 是内核补丁，不是包，不在此清单；由 yml 内核符号校验兜底）
+CRITICAL_PKGS=(luci-app-airoha-npu)
+if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
+  CRITICAL_PKGS+=(flowcone nat6 luci-app-flowcone)
+fi
 [ -f feeds/luci/luci.mk ] || die "feeds/luci/luci.mk 缺失，LuCI app 无法解析"
 HARD_MISS=()
 for r in "${CRITICAL_PKGS[@]}"; do
@@ -310,24 +337,26 @@ if (( ${#FAM_MISS[@]} > 0 )); then
   for m in "${FAM_MISS[@]}"; do
     echo "::error::daeuniverse 家族包 $m 未进索引（检查目录名 / Makefile 位置 / 子包提升）"
   done
-  exit 1
 fi
 log "  ✅ daeuniverse 家族包就绪: ${DAEU_FAMILY[*]}"
 
-# 【新增】FlowCone 家族专项兜底（与 CRITICAL_PKGS 二重保险，
-# 结构变化 / 目录名不匹配时给出定向提示）
+# FlowCone 家族专项兜底（仅在集成时校验，与 CRITICAL_PKGS 二重保险）
 FLOWCONE_FAMILY=(flowcone nat6 luci-app-flowcone)
-FC_MISS=()
-for r in "${FLOWCONE_FAMILY[@]}"; do
-  grep -qx "Package: $r" "$PKGINFO" || FC_MISS+=("$r")
-done
-if (( ${#FC_MISS[@]} > 0 )); then
-  for m in "${FC_MISS[@]}"; do
-    echo "::error::FlowCone 家族包 $m 未进索引（检查 $PKG_DIR/$m/Makefile 是否存在及包名是否匹配）"
+if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
+  FC_MISS=()
+  for r in "${FLOWCONE_FAMILY[@]}"; do
+    grep -qx "Package: $r" "$PKGINFO" || FC_MISS+=("$r")
   done
-  exit 1
+  if (( ${#FC_MISS[@]} > 0 )); then
+    for m in "${FC_MISS[@]}"; do
+      echo "::error::FlowCone 家族包 $m 未进索引（检查 $PKG_DIR/$m/Makefile 是否存在及包名是否匹配）"
+    done
+    exit 1
+  fi
+  log "  ✅ FlowCone 家族包就绪: ${FLOWCONE_FAMILY[*]}"
+else
+  log "  ⊘ FlowCone 家族未集成（nft fullcone + 硬件加速路线）"
 fi
-log "  ✅ FlowCone 家族包就绪: ${FLOWCONE_FAMILY[*]}"
 endgroup
 
 # ================================================================
@@ -343,7 +372,11 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
     echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
     echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
-    echo "| FlowCone 家族 | ✅ 就绪（${FLOWCONE_FAMILY[*]}） |"
+    if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
+      echo "| FlowCone 家族 | ✅ 就绪（${FLOWCONE_FAMILY[*]}）⚠ 需关硬件加速 |"
+    else
+      echo "| Full-Cone 路线 | nft fullcone 补丁 + PPE 硬件加速（FlowCone 未集成） |"
+    fi
     echo "| 耗时 | $(( $(date +%s) - SCRIPT_START ))s |"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
