@@ -277,6 +277,16 @@ jobs:
           sed -i -e '/^CONFIG_TCP_CONG_BBR1=/d' \
                  -e '/^# CONFIG_TCP_CONG_BBR1 is not set$/d' "$GEN_CONF"
           echo '# CONFIG_TCP_CONG_BBR1 is not set' >> "$GEN_CONF"
+          # ---------- 1.1) procd cgroup 事件支持（平台无关，generic 层）----------
+          # hotplug.d/procd 的 instance 事件依赖内核 proc 事件（connector）
+          GEN_CONF="target/linux/generic/config-6.18"
+          for sym in CONFIG_CONNECTOR CONFIG_PROC_EVENTS; do
+              sed -i -e "/^${sym}=/d" -e "/^# ${sym} is not set\$/d" "$GEN_CONF"
+              echo "${sym}=y" >> "$GEN_CONF"
+          done
+          echo "✅ CONFIG_CONNECTOR / CONFIG_PROC_EVENTS 已注入 generic config"
+
+
       
           # ---------- 2) SoC 特定：crypto 块分发 ----------
           case "$SOC" in
