@@ -10,6 +10,7 @@
 # ================================================================
 
 # 严格模式 + pipefail，任何命令失败都立即退出
+# ⚠ 全局 IFS=$'\n\t' 不含空格：所有按空格分割的 read 必须局部覆盖 IFS
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -144,8 +145,11 @@ detect_target_arch() {
 }
 
 # ================================================================
-# 固件内核版本检测（BPF 对象按内核版本编译，必须与固件一致）
-# tarball 命名中的 -6.12- / -6.6- 即 BPF 编译目标内核版本。
+# 固件内核版本检测
+# honk-inbound release 命名中的 -6.12- / -6.6- 表示
+# "适用于该内核版本及以上"（BPF CO-RE 向后兼容高版本内核）：
+#   固件内核 >= 6.12 → 用 -6.12- 包
+#   固件内核 >= 6.6  且 < 6.12 → 用 -6.6- 包
 # 优先读本机机型 config，读不到再全局扫描（取最大版本）。
 # ================================================================
 detect_target_kver() {
@@ -155,7 +159,7 @@ detect_target_kver() {
         [ -n "$kver" ] && { echo "$kver"; return; }
     fi
     if [ -d configs ]; then
-        # 全局扫描时按版本号排序取最大，避免 head -1 抽中旧版本
+        # 全局扫描时按版本号排序取最大，避免随机抽中旧版本
         kver="$(grep -rhoP 'CONFIG_LINUX_\K\d+_\d+(?==y)' configs/ 2>/dev/null \
             | tr '_' '.' | sort -V | tail -1 || true)"
     fi
@@ -296,6 +300,9 @@ fi
 # 机制：files/honk-core.bin 存在且无 .stamp 时，build_honk_core.sh
 #       会检测到并 exit 0，完全跳过 zig/bpf-linker/cargo 编译；
 #       随后 Makefile 自动将其安装为 /usr/bin/honk-core
+#
+# 交接协议：python 把 tag/url 分别写入独立文件，避免
+# stdout 解析 / IFS 分割歧义（前几轮故障根因）
 # ------------------------------------------------------------------
 readonly HONK_REPO="6106757-lab/honk-inbound"
 HONK_DIR="$PKG_DIR/honk"
@@ -314,6 +321,7 @@ HONK_VER_FILE="$HONK_DIR/files/.honk-version-${HONK_ARCH}"
 
 if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ]; then
     log "  ↷ honk-core.bin 已存在（缓存版本 $(cat "$HONK_VER_FILE")），跳过查询与下载"
+    HONK_TAG="$(cat "$HONK_VER_FILE")"
 else
     group "预放 honk-core.bin（自动获取最新 release）"
     log "  🎯 固件目标架构: $HONK_ARCH"
@@ -332,7 +340,12 @@ else
     JSON="$(retry 1 3 curl -fsSL "${AUTH_ARGS[@]}" "$API_URL")" \
         || die "GitHub API 请求失败: $API_URL"
 
-    # --- 3. 解析 JSON：写入临时 py 文件执行（避免内联代码缩进问题）---
+    # --- 3. 解析 JSON：写入临时 py 文件执行，结果落盘为独立文件 ---
+    # 选择规则（-6.12-/-6.6- 表示"适用于该内核及以上"，BPF CO-RE 高版本兼容）：
+    #   固件内核 >= 6.12        → 尝试顺序 6.12 → 6.6
+    #   固件内核 >= 6.6 且<6.12 → 尝试顺序 6.6 → 6.12
+    #   内核未知                → 默认 6.12 → 6.6
+    #   以上均无匹配            → 兜底任意 -full 变体
     cat > /tmp/honk_parse.py <<'PYEOF'
 import sys, json
 
@@ -345,6 +358,10 @@ if not rels:
 
 rel = rels[0]  # 最新一个（含 pre-release / rc）
 tag = rel["tag_name"]
+
+
+def kver_tuple(s):
+    return tuple(int(x) for x in s.split("."))
 
 
 def pick(pred):
@@ -361,60 +378,71 @@ def pick(pred):
 
 
 url = ""
-# ① 明确内核版本优先（如 -6.12-）
+
 if kver:
-    url = pick(lambda n: "-{}-".format(kver) in n)
-# ② 内核版本未知/无匹配时，按默认顺序 6.12 → 6.6 尝试
-if not url:
-    for kv in ("6.12", "6.6"):
-        url = pick(lambda n, kv=kv: "-{}-".format(kv) in n)
-        if url:
-            break
-# ③ 兜底任意 -full 变体
+    try:
+        if kver_tuple(kver) >= (6, 12):
+            order = ("6.12", "6.6")
+        elif kver_tuple(kver) >= (6, 6):
+            order = ("6.6", "6.12")
+        else:
+            order = ("6.12", "6.6")
+    except ValueError:
+        order = ("6.12", "6.6")
+else:
+    order = ("6.12", "6.6")
+
+for kv in order:
+    url = pick(lambda n, kv=kv: "-{}-".format(kv) in n)
+    if url:
+        break
+
+# 兜底任意 -full 变体
 if not url:
     url = pick(lambda n: "-full" in n)
 
-print(tag, url)
+# 结果分别写入独立文件，彻底规避 stdout 解析 / IFS 分割歧义
+with open("/tmp/honk_tag.txt", "w") as f:
+    f.write(tag)
+with open("/tmp/honk_url.txt", "w") as f:
+    f.write(url)
 PYEOF
 
     # JSON 落盘为文件再传给 python，避免 shell 变量/管道传大文本的问题
     printf '%s' "$JSON" > /tmp/honk_releases.json
-    read -r HONK_TAG HONK_URL \
-        <<< "$(python3 /tmp/honk_parse.py /tmp/honk_releases.json "$HONK_ARCH" "$KVER")" \
+    python3 /tmp/honk_parse.py /tmp/honk_releases.json "$HONK_ARCH" "$KVER" \
         || die "GitHub API 返回的 release 列表为空或解析失败"
-    [ -n "${HONK_URL:-}" ] || die "release ${HONK_TAG:-?} 中未找到 ${HONK_ARCH} 架构（内核 ${KVER:-任意}）的 honk-core tarball"
+    HONK_TAG="$(cat /tmp/honk_tag.txt)"
+    HONK_URL="$(cat /tmp/honk_url.txt)"
+    [ -n "$HONK_TAG" ] || die "GitHub API 解析失败：未取得 release tag"
+    [ -n "$HONK_URL" ] || die "release ${HONK_TAG} 中未找到 ${HONK_ARCH} 架构（内核 ${KVER:-任意}）的 honk-core tarball"
+    log "  ⤓ 最新版本: $HONK_TAG"
 
-    # --- 4. 版本缓存命中则直接复用（省下载 + 解压时间）---
-    if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ] \
-       && [ "$(cat "$HONK_VER_FILE")" = "$HONK_TAG" ]; then
-        log "  ↷ honk-core $HONK_TAG 已缓存，跳过下载"
-    else
-        log "  ⤓ 最新版本: $HONK_TAG"
-        log "  ⤓ 下载: $(basename "$HONK_URL")"
-        retry 1 3 curl -fSL --retry 3 -o /tmp/honk-core.tar.gz "$HONK_URL"
+    # --- 4. 下载 ---
+    log "  ⤓ 下载: $(basename "$HONK_URL")"
+    retry 1 3 curl -fSL --retry 3 -o /tmp/honk-core.tar.gz "$HONK_URL"
 
-        # --- 5. 解压提取 honk-core ---
-        rm -rf /tmp/honkpkg && mkdir -p /tmp/honkpkg
-        tar -xzf /tmp/honk-core.tar.gz -C /tmp/honkpkg
-        core="$(find /tmp/honkpkg -type f -name honk-core -print -quit)"
-        [ -n "$core" ] || die "tarball 内未找到 honk-core，release 结构可能已变"
+    # --- 5. 解压提取 honk-core ---
+    rm -rf /tmp/honkpkg && mkdir -p /tmp/honkpkg
+    tar -xzf /tmp/honk-core.tar.gz -C /tmp/honkpkg
+    core="$(find /tmp/honkpkg -type f -name honk-core -print -quit)"
+    [ -n "$core" ] || die "tarball 内未找到 honk-core，release 结构可能已变"
 
-        # 校验下载的二进制架构与目标一致（防手滑装错架构）
-        if command -v file >/dev/null 2>&1; then
-            file "$core" | grep -qi "$HONK_ARCH" \
-                || log "  ⚠ 警告：二进制架构校验未通过（$(file -b "$core" | cut -c1-80)），请人工确认"
-        fi
-
-        mkdir -p "$HONK_DIR/files"
-        install -m 0755 "$core" "$HONK_OUT"
-
-        # 关键：删除 stamp，确保 build_honk_core.sh 走 "no stamp → skip" 分支
-        rm -f "$HONK_DIR/files/honk-core.bin.stamp"
-        # 写入版本缓存标记
-        echo "$HONK_TAG" > "$HONK_VER_FILE"
-
-        log "  ✅ 已预放 honk-core.bin @ $HONK_TAG ($(du -h "$HONK_OUT" | cut -f1))"
+    # 校验下载的二进制架构与目标一致（防手滑装错架构）
+    if command -v file >/dev/null 2>&1; then
+        file "$core" | grep -qi "$HONK_ARCH" \
+            || log "  ⚠ 警告：二进制架构校验未通过（$(file -b "$core" | cut -c1-80)），请人工确认"
     fi
+
+    mkdir -p "$HONK_DIR/files"
+    install -m 0755 "$core" "$HONK_OUT"
+
+    # 关键：删除 stamp，确保 build_honk_core.sh 走 "no stamp → skip" 分支
+    rm -f "$HONK_DIR/files/honk-core.bin.stamp"
+    # 写入版本缓存标记
+    echo "$HONK_TAG" > "$HONK_VER_FILE"
+
+    log "  ✅ 已预放 honk-core.bin @ $HONK_TAG ($(du -h "$HONK_OUT" | cut -f1))"
     endgroup
 fi
 
@@ -545,7 +573,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo "|---|---|"
         echo "| 启用插件 | ${ENABLED_COUNT} / ${#PKG_LIST[@]} |"
         echo "| honk-core 目标架构 | ${HONK_ARCH} |"
-        echo "| honk-core 内核匹配 | ${KVER:-默认 6.12 → 6.6} |"
+        echo "| honk-core 固件内核 | ${KVER:-未知} |"
         echo "| honk-core 版本 | ${HONK_VER_DISPLAY:-未知} |"
         echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
         echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
