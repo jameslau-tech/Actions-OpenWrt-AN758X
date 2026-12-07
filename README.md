@@ -9,19 +9,12 @@
 
 | SoC | profile |
 |-----|---------|
-| AN7581 | `fiberhome_hg5382a` `fiberhome_hg5585f-ct` `fiberhome_hg5585f-cu` `gemtek_xg2010g` `nokia_xg-040g-md-ubi` `nokia_xg-040g-tf-ubi` `unionman_ung00a` `znxt_zn504xg-d` `znxt_zn515xg-d` |
+| AN7581 | `nokia_xg-040g-md-ubi` `nokia_xg-040g-tf-ubi`  |
 | AN7583 | `nokia_xg-040g-mf` `nokia_xg-040g-mf-ubi` |
 
 另荐nikki-concord插件（nikki类似后端采用rust改写的mihomo内核concord）：  
 https://github.com/Vialibrex/concord  
 https://github.com/user-7392/nikki-concord
 
-### AN7583 带硬解AES功能，AN7581带软解
-
-## ☕ 赞赏支持
-
-固件为**免费开源**分享。如果您觉得好用，欢迎扫码支持一杯咖啡，让ZTB有动力持续维护、继续编译更新。
-
-<img src="docs/donate.png" alt="赞赏码" width="240"/>
 
 
