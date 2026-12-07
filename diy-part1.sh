@@ -297,24 +297,56 @@ else
     JSON="$(retry 1 3 curl -fsSL "${AUTH_ARGS[@]}" "$API_URL")" \
         || die "GitHub API 请求失败: $API_URL"
 
-    # --- 3. 解析 JSON：取最新 release 的 tag + 匹配架构的 tarball URL ---
-    #    优先 -full 变体（带完整 BPF 对象），否则取任意同名架构包
-    read -r HONK_TAG HONK_URL <<< "$(printf '%s' "$JSON" | python3 -c "
-import sys, json
-rels = json.load(sys.stdin)
-if not rels:
-    sys.exit(1)
-rel = rels[0]                     # 最新一个（含 pre-release）
-tag = rel['tag_name']
-cands = [a['browser_download_url'] for a in rel.get('assets', [])
-         if 'honk-core' in a['name']
-         and '${HONK_ARCH}' in a['name']
-         and a['name'].endswith('.tar.gz')]
-full = [u for u in cands if '-full' in u]
-url = full[0] if full else (cands[0] if cands else '')
-print(tag, url)
-")" || die "GitHub API 返回的 release 列表为空或解析失败"
-    [ -n "${HONK_URL:-}" ] || die "release ${HONK_TAG:-?} 中未找到 ${HONK_ARCH} 架构的 honk-core tarball"
+    # --- 3a. 检测固件内核版本（BPF 对象是按内核版本编译的）---
+    # tarball 命名中的 -6.12- / -6.6- 指 BPF 编译目标内核版本，
+    # 必须与固件内核大版本一致，否则 BPF 加载失败。
+    KVER=""
+    if [ -d configs ]; then
+        KVER="$(grep -rhoP 'CONFIG_LINUX_(\d+_\d+)=y' configs/ 2>/dev/null \
+            | grep -oP '\d+_\d+' | head -1 | tr '_' '.' || true)"
+    fi
+    log "  🎯 固件内核大版本: ${KVER:-未知（走默认优先级 6.12 → 6.6）}"
+
+    # --- 3b. 解析 JSON：按明确优先级匹配 tarball ---
+    #    ① 匹配内核版本（如 -6.12-）
+    #    ② 内核版本未知/无匹配时，按 6.12 → 6.6 顺序尝试
+    #    ③ 最后兜底任意 -full 变体
+    read -r HONK_TAG HONK_URL <<< "$(printf '%s' "$JSON" | KVER="$KVER" ARCH="$HONK_ARCH" python3 -c "
+    import sys, json, os, re
+    
+    rels = json.load(sys.stdin)
+    if not rels:
+        sys.exit(1)
+    rel = rels[0]                     # 最新一个（含 pre-release）
+    tag = rel['tag_name']
+    arch = os.environ['ARCH']
+    kver = os.environ.get('KVER', '')
+    
+    def pick(pred):
+        for a in rel.get('assets', []):
+            n = a['name']
+            if ('honk-core' in n and arch in n
+                    and n.endswith('.tar.gz') and pred(n)):
+                return a['browser_download_url']
+        return ''
+    
+    url = ''
+    # ① 明确内核版本优先
+    if kver:
+        url = pick(lambda n: f'-{kver}-' in n)
+    # ② 默认顺序 6.12 → 6.6
+    if not url:
+        for kv in ('6.12', '6.6'):
+            url = pick(lambda n, kv=kv: f'-{kv}-' in n)
+            if url:
+                break
+    # ③ 兜底任意 -full 变体
+    if not url:
+        url = pick(lambda n: '-full' in n)
+    
+    print(tag, url)
+    ")" || die "GitHub API 返回的 release 列表为空或解析失败"
+        [ -n "${HONK_URL:-}" ] || die "release ${HONK_TAG:-?}（资产列表见上方 API 响应）中未找到 ${HONK_ARCH} 架构的 honk-core tarball"
 
     # --- 4. 版本缓存命中则直接复用（省下载 + 解压时间）---
     if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ] \
