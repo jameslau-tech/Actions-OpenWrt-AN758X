@@ -6,7 +6,7 @@
 # 用法：把需要的插件开关改成 true，再到 configs/<机型>.config 里
 #       把对应 "# CONFIG_PACKAGE_xxx is not set" 改成 "=y"
 #
-# 温度由 autocore 的 /sbin/tempinfo 提供（files/sbin/tempinfo），
+# 温度由 autocore 的 /sbin/tempinfo 提供（files/sbin/tempinfo）
 # ================================================================
 
 # 严格模式 + pipefail，任何命令失败都立即退出
@@ -16,6 +16,12 @@ IFS=$'\n\t'
 readonly SCRIPT_START=$(date +%s)
 readonly PKG_DIR="$(pwd)/package/custom"      # 绝对路径，中途 cd 不失效
 readonly PKGINFO="tmp/.packageinfo"
+
+# ---------------------------------------------------------
+# 本机机型 config 文件名（用于精确检测架构 / 内核版本）
+# ⚠ 修改机型时同步改这里
+# ---------------------------------------------------------
+readonly MACHINE_CONFIG="configs/AN758X.config"
 
 # ---------------------------------------------------------
 # 插件开关（显式声明每一个，避免未定义变量）
@@ -108,25 +114,52 @@ clone() {
 }
 
 # ================================================================
-# 目标架构推断（方案 2）
+# 目标架构推断
 # ⚠ 绝不能用 uname -m：脚本跑在 GitHub Actions runner（x86_64）上，
 #   那是宿主机架构，不是固件目标机架构。
 # 推断顺序：
-#   1) 根目录 .config（若已生成）中的 CONFIG_ARCH
-#   2) configs/<机型>.config 中的 CONFIG_ARCH
-#   3) 兜底：aarch64（040G-mf/md = Airoha AN7581，恒为 ARM64）
+#   1) 本机机型 config（MACHINE_CONFIG）中的 CONFIG_ARCH
+#   2) 根目录 .config（若已生成）
+#   3) configs/ 全局扫描
+#   4) 兜底：aarch64（040G-mf/md = Airoha AN7581，恒为 ARM64）
 # ================================================================
 detect_target_arch() {
     local arch=""
+    # 1) 本机机型 config 优先（避免扫到其他机型的配置）
+    if [ -f "$MACHINE_CONFIG" ]; then
+        arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' "$MACHINE_CONFIG" 2>/dev/null || true)"
+        [ -n "$arch" ] && { echo "$arch"; return; }
+    fi
+    # 2) 根目录 .config
     if [ -f .config ]; then
         arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' .config 2>/dev/null || true)"
         [ -n "$arch" ] && { echo "$arch"; return; }
     fi
+    # 3) configs/ 全局扫描
     if [ -d configs ]; then
         arch="$(grep -rhoP 'CONFIG_ARCH="\K[^"]+' configs/ 2>/dev/null | sort -u | head -1 || true)"
         [ -n "$arch" ] && { echo "$arch"; return; }
     fi
     echo "aarch64"
+}
+
+# ================================================================
+# 固件内核版本检测（BPF 对象按内核版本编译，必须与固件一致）
+# tarball 命名中的 -6.12- / -6.6- 即 BPF 编译目标内核版本。
+# 优先读本机机型 config，读不到再全局扫描（取最大版本）。
+# ================================================================
+detect_target_kver() {
+    local kver=""
+    if [ -f "$MACHINE_CONFIG" ]; then
+        kver="$(grep -oP 'CONFIG_LINUX_\K\d+_\d+(?==y)' "$MACHINE_CONFIG" 2>/dev/null | head -1 | tr '_' '.' || true)"
+        [ -n "$kver" ] && { echo "$kver"; return; }
+    fi
+    if [ -d configs ]; then
+        # 全局扫描时按版本号排序取最大，避免 head -1 抽中旧版本
+        kver="$(grep -rhoP 'CONFIG_LINUX_\K\d+_\d+(?==y)' configs/ 2>/dev/null \
+            | tr '_' '.' | sort -V | tail -1 || true)"
+    fi
+    echo "$kver"
 }
 
 # ================================================================
@@ -258,7 +291,7 @@ fi
 
 # ------------------------------------------------------------------
 # 预放 honk-core.bin：自动获取 6106757-lab/honk-inbound 最新 release
-# （含 rc / pre-release），按固件目标架构匹配 tarball，带版本缓存。
+# （含 rc / pre-release），按固件目标架构 + 内核版本匹配 tarball，带版本缓存。
 #
 # 机制：files/honk-core.bin 存在且无 .stamp 时，build_honk_core.sh
 #       会检测到并 exit 0，完全跳过 zig/bpf-linker/cargo 编译；
@@ -268,12 +301,13 @@ readonly HONK_REPO="6106757-lab/honk-inbound"
 HONK_DIR="$PKG_DIR/honk"
 HONK_OUT="$HONK_DIR/files/honk-core.bin"
 
-# --- 1. 推断固件目标架构（方案 2：从 OpenWrt 配置推断，兜底 aarch64）---
+# --- 1. 推断固件目标架构 + 内核版本 ---
 HONK_ARCH="$(detect_target_arch)"
 case "$HONK_ARCH" in
     aarch64|x86_64) ;;   # release 里仅提供这两种 musl target
     *) log "  ⚠ 推断出架构 $HONK_ARCH 无对应 release，回退 aarch64"; HONK_ARCH="aarch64" ;;
 esac
+KVER="$(detect_target_kver)"
 
 # 版本缓存标记按架构命名，避免同仓库出多架构固件时缓存互相污染
 HONK_VER_FILE="$HONK_DIR/files/.honk-version-${HONK_ARCH}"
@@ -283,6 +317,7 @@ if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ]; then
 else
     group "预放 honk-core.bin（自动获取最新 release）"
     log "  🎯 固件目标架构: $HONK_ARCH"
+    log "  🎯 固件内核大版本: ${KVER:-未知（走默认优先级 6.12 → 6.6）}"
 
     # --- 2. 查询最新 release（含 pre-release / rc）---
     #    releases/latest 只返回正式版会漏掉 rc，故用列表接口取第一个
@@ -297,56 +332,57 @@ else
     JSON="$(retry 1 3 curl -fsSL "${AUTH_ARGS[@]}" "$API_URL")" \
         || die "GitHub API 请求失败: $API_URL"
 
-    # --- 3a. 检测固件内核版本（BPF 对象是按内核版本编译的）---
-    # tarball 命名中的 -6.12- / -6.6- 指 BPF 编译目标内核版本，
-    # 必须与固件内核大版本一致，否则 BPF 加载失败。
-    KVER=""
-    if [ -d configs ]; then
-        KVER="$(grep -rhoP 'CONFIG_LINUX_(\d+_\d+)=y' configs/ 2>/dev/null \
-            | grep -oP '\d+_\d+' | head -1 | tr '_' '.' || true)"
-    fi
-    log "  🎯 固件内核大版本: ${KVER:-未知（走默认优先级 6.12 → 6.6）}"
+    # --- 3. 解析 JSON：写入临时 py 文件执行（避免内联代码缩进问题）---
+    cat > /tmp/honk_parse.py <<'PYEOF'
+import sys, json
 
-    # --- 3b. 解析 JSON：按明确优先级匹配 tarball ---
-    #    ① 匹配内核版本（如 -6.12-）
-    #    ② 内核版本未知/无匹配时，按 6.12 → 6.6 顺序尝试
-    #    ③ 最后兜底任意 -full 变体
-    read -r HONK_TAG HONK_URL <<< "$(printf '%s' "$JSON" | KVER="$KVER" ARCH="$HONK_ARCH" python3 -c "
-    import sys, json, os, re
-    
-    rels = json.load(sys.stdin)
-    if not rels:
-        sys.exit(1)
-    rel = rels[0]                     # 最新一个（含 pre-release）
-    tag = rel['tag_name']
-    arch = os.environ['ARCH']
-    kver = os.environ.get('KVER', '')
-    
-    def pick(pred):
-        for a in rel.get('assets', []):
-            n = a['name']
-            if ('honk-core' in n and arch in n
-                    and n.endswith('.tar.gz') and pred(n)):
-                return a['browser_download_url']
-        return ''
-    
-    url = ''
-    # ① 明确内核版本优先
-    if kver:
-        url = pick(lambda n: f'-{kver}-' in n)
-    # ② 默认顺序 6.12 → 6.6
-    if not url:
-        for kv in ('6.12', '6.6'):
-            url = pick(lambda n, kv=kv: f'-{kv}-' in n)
-            if url:
-                break
-    # ③ 兜底任意 -full 变体
-    if not url:
-        url = pick(lambda n: '-full' in n)
-    
-    print(tag, url)
-    ")" || die "GitHub API 返回的 release 列表为空或解析失败"
-        [ -n "${HONK_URL:-}" ] || die "release ${HONK_TAG:-?}（资产列表见上方 API 响应）中未找到 ${HONK_ARCH} 架构的 honk-core tarball"
+api_file, arch, kver = sys.argv[1], sys.argv[2], sys.argv[3]
+
+with open(api_file) as f:
+    rels = json.load(f)
+if not rels:
+    sys.exit(1)
+
+rel = rels[0]  # 最新一个（含 pre-release / rc）
+tag = rel["tag_name"]
+
+
+def pick(pred):
+    for a in rel.get("assets", []):
+        n = a["name"]
+        if (
+            "honk-core" in n
+            and arch in n
+            and n.endswith(".tar.gz")
+            and pred(n)
+        ):
+            return a["browser_download_url"]
+    return ""
+
+
+url = ""
+# ① 明确内核版本优先（如 -6.12-）
+if kver:
+    url = pick(lambda n: "-{}-".format(kver) in n)
+# ② 内核版本未知/无匹配时，按默认顺序 6.12 → 6.6 尝试
+if not url:
+    for kv in ("6.12", "6.6"):
+        url = pick(lambda n, kv=kv: "-{}-".format(kv) in n)
+        if url:
+            break
+# ③ 兜底任意 -full 变体
+if not url:
+    url = pick(lambda n: "-full" in n)
+
+print(tag, url)
+PYEOF
+
+    # JSON 落盘为文件再传给 python，避免 shell 变量/管道传大文本的问题
+    printf '%s' "$JSON" > /tmp/honk_releases.json
+    read -r HONK_TAG HONK_URL \
+        <<< "$(python3 /tmp/honk_parse.py /tmp/honk_releases.json "$HONK_ARCH" "$KVER")" \
+        || die "GitHub API 返回的 release 列表为空或解析失败"
+    [ -n "${HONK_URL:-}" ] || die "release ${HONK_TAG:-?} 中未找到 ${HONK_ARCH} 架构（内核 ${KVER:-任意}）的 honk-core tarball"
 
     # --- 4. 版本缓存命中则直接复用（省下载 + 解压时间）---
     if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ] \
@@ -498,6 +534,10 @@ endgroup
 # 输出 GitHub Step Summary，Actions 页面直接看结果
 # ================================================================
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    HONK_VER_DISPLAY="${HONK_TAG:-}"
+    if [ -z "$HONK_VER_DISPLAY" ] && [ -f "$HONK_VER_FILE" ]; then
+        HONK_VER_DISPLAY="$(cat "$HONK_VER_FILE")（缓存）"
+    fi
     {
         echo "## diy-part1.sh 执行报告"
         echo ""
@@ -505,7 +545,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo "|---|---|"
         echo "| 启用插件 | ${ENABLED_COUNT} / ${#PKG_LIST[@]} |"
         echo "| honk-core 目标架构 | ${HONK_ARCH} |"
-        echo "| honk-core 版本 | ${HONK_TAG:-（使用缓存）$( [ -f "$HONK_VER_FILE" ] && cat "$HONK_VER_FILE" )} |"
+        echo "| honk-core 内核匹配 | ${KVER:-默认 6.12 → 6.6} |"
+        echo "| honk-core 版本 | ${HONK_VER_DISPLAY:-未知} |"
         echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
         echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
         echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
