@@ -469,9 +469,9 @@ if [ -d "$PKG_DIR/luci-app-daeuniverse" ] || [ -d "$PKG_DIR/honk" ] || [ -d "$PK
 fi
 
 # OpenClash update to latest version
-rm -rf feeds/luci/applications/luci-app-openclash
-git clone --depth=1 -b dev https://github.com/vernesong/OpenClash.git \
-    feeds/luci/applications/luci-app-openclash
+#rm -rf feeds/luci/applications/luci-app-openclash
+#git clone --depth=1 -b dev https://github.com/vernesong/OpenClash.git \
+#    feeds/luci/applications/luci-app-openclash
 
 group "重建包索引"
 # 必须连 stamp 一起删：prepare-tmpinfo 有 scan_unchanged 优化，
