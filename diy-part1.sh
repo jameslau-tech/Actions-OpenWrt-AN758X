@@ -4,7 +4,7 @@
 #
 # 运行目录：ponwrt 源码根目录（feeds 安装之后、加载 .config 之前）
 # 用法：把需要的插件开关改成 true，再到 configs/<机型>.config 里
-#   把对应 "# CONFIG_PACKAGE_xxx is not set" 改成 "=y"
+#       把对应 "# CONFIG_PACKAGE_xxx is not set" 改成 "=y"
 #
 # 温度由 autocore 的 /sbin/tempinfo 提供（files/sbin/tempinfo）
 # ================================================================
@@ -15,7 +15,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 readonly SCRIPT_START=$(date +%s)
-readonly PKG_DIR="$(pwd)/package/custom"          # 绝对路径，中途 cd 不失效
+readonly PKG_DIR="$(pwd)/package/custom"        # 绝对路径，中途 cd 不失效
 readonly PKGINFO="tmp/.packageinfo"
 
 # ---------------------------------------------------------
@@ -27,20 +27,20 @@ readonly MACHINE_CONFIG="configs/AN758X.config"
 # ---------------------------------------------------------
 # 插件开关（显式声明每一个，避免未定义变量）
 # ---------------------------------------------------------
-readonly ADD_AIROHA_NPU=true      # luci-app-airoha-npu（Airoha SoC 状态页）
-readonly ADD_PASSWALL=false       # luci-app-passwall（含依赖源）
-readonly ADD_OPENCLASH=false      # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
-readonly ADD_MOSDNS=false         # luci-app-mosdns + v2ray-geodata
-readonly ADD_LUCKY=false          # luci-app-lucky（DDNS + socat）
-readonly ADD_TAILSCALE=false      # luci-app-tailscale
-readonly ADD_OPENLIST=false       # luci-app-openlist2（alist/openlist 挂载）
-readonly ADD_SMARTDNS=false       # luci-app-smartdns
+readonly ADD_AIROHA_NPU=true    # luci-app-airoha-npu（Airoha SoC 状态页）
+readonly ADD_PASSWALL=false     # luci-app-passwall（含依赖源）
+readonly ADD_OPENCLASH=false    # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
+readonly ADD_MOSDNS=false       # luci-app-mosdns + v2ray-geodata
+readonly ADD_LUCKY=false        # luci-app-lucky（DDNS + socat）
+readonly ADD_TAILSCALE=false    # luci-app-tailscale
+readonly ADD_OPENLIST=false     # luci-app-openlist2（alist/openlist 挂载）
+readonly ADD_SMARTDNS=false     # luci-app-smartdns
 
 # FlowCone（eBPF Full-Cone NAT）默认关闭：
 # ⚠ FlowCone 与硬件流表卸载（PPE）互斥——开启 FlowCone 必须关 flow_offloading_hw，
 #   040G 需要硬件加速，故默认走 nft fullcone 内核补丁路线（conntrack 层，PPE 兼容）。
 #   仅当构建"关硬件加速的 eBPF 实验变体"时改为 true，并同步：
-#   1) configs/<机型>.config 写 =y 三件套 2) yml 8.6 inject_flowcone 生效
+#   1) configs/<机型>.config 写 =y 三件套   2) yml 8.6 inject_flowcone 生效
 #   3) uci-defaults 关闭 flow_offloading_hw + nft fullcone 互斥
 readonly ADD_FLOWCONE=false
 
@@ -49,66 +49,75 @@ readonly ADD_FLOWCONE=false
 # 新增插件只需加一行，不再到处复制粘贴 if
 # ---------------------------------------------------------
 readonly PKG_LIST=(
-  "luci-app-airoha-npu|${ADD_AIROHA_NPU}|https://github.com/luanmuc/luci-app-airoha-npu|main"
-  "openwrt-passwall-packages|${ADD_PASSWALL}|https://github.com/xiaorouji/openwrt-passwall-packages|main"
-  "openwrt-passwall|${ADD_PASSWALL}|https://github.com/xiaouji/openwrt-passwall|main"
-  "luci-app-mosdns|${ADD_MOSDNS}|https://github.com/sbwml/luci-app-mosdns|v5"
-  "v2ray-geodata|${ADD_MOSDNS}|https://github.com/sbwml/v2ray-geodata|master"
-  "luci-app-lucky|${ADD_LUCKY}|https://github.com/sirpdboy/luci-app-lucky|main"
-  "luci-app-tailscale|${ADD_TAILSCALE}|https://github.com/asvow/luci-app-tailscale|main"
-  "luci-app-openlist2|${ADD_OPENLIST}|https://github.com/sbwml/luci-app-openlist2|main"
-  "luci-app-smartdns|${ADD_SMARTDNS}|https://github.com/pymumu/luci-app-smartdns|master"
-  "smartdns|${ADD_SMARTDNS}|https://github.com/pymumu/smartdns|master"
+    "luci-app-airoha-npu|${ADD_AIROHA_NPU}|https://github.com/luanmuc/luci-app-airoha-npu|main"
+    "openwrt-passwall-packages|${ADD_PASSWALL}|https://github.com/xiaorouji/openwrt-passwall-packages|main"
+    "openwrt-passwall|${ADD_PASSWALL}|https://github.com/xiaorouji/openwrt-passwall|main"
+    "luci-app-mosdns|${ADD_MOSDNS}|https://github.com/sbwml/luci-app-mosdns|v5"
+    "v2ray-geodata|${ADD_MOSDNS}|https://github.com/sbwml/v2ray-geodata|master"
+    "luci-app-lucky|${ADD_LUCKY}|https://github.com/sirpdboy/luci-app-lucky|main"
+    "luci-app-tailscale|${ADD_TAILSCALE}|https://github.com/asvow/luci-app-tailscale|main"
+    "luci-app-openlist2|${ADD_OPENLIST}|https://github.com/sbwml/luci-app-openlist2|main"
+    "luci-app-smartdns|${ADD_SMARTDNS}|https://github.com/pymumu/luci-app-smartdns|master"
+    "smartdns|${ADD_SMARTDNS}|https://github.com/pymumu/smartdns|master"
 )
 
-log() { echo "[$(date '+%H:%M:%S')] $*"; }
-die() { echo "::error::$*" >&2; exit 1; }
-group() { echo "::group::$*"; }
+log()      { echo "[$(date '+%H:%M:%S')] $*"; }
+die()      { echo "::error::$*" >&2; exit 1; }
+group()    { echo "::group::$*"; }
 endgroup() { echo "::endgroup::"; }
 
 # 带指数退避的重试
 retry() {
-  local attempts=$1 max=$2; shift 2
-  while (( attempts <= max )); do
-    if "$@"; then return 0; fi
-    local rc=$?
-    log "   ↻ 第 ${attempts}/${max} 次失败（rc=${rc}），${attempts}0s 后重试…"
-    sleep $(( attempts * 10 ))
-    attempts=$(( attempts + 1 ))
-  done
-  return 1
+    local attempts=$1 max=$2; shift 2
+    while (( attempts <= max )); do
+        if "$@"; then
+            return 0
+        fi
+        local rc=$?
+        log "  ↻ 第 ${attempts}/${max} 次失败（rc=${rc}），${attempts}0s 后重试…"
+        sleep $(( attempts * 10 ))
+        attempts=$(( attempts + 1 ))
+    done
+    return 1
 }
 
 # git clone：正确处理退出码，日志写文件，失败时全量输出
 clone() {
-  # clone <url> <dest> [branch] [filter]
-  local url="$1" dir="$2" br="${3:-}" filter="${4:---depth=1}"
-  # 目录里含 .git 才算"已克隆"，半成品目录清掉重来
-  if [ -d "$dir/.git" ]; then
-    log "   ↷ 已存在，跳过: $dir"
-    return 0
-  fi
-  rm -rf "$dir"
-  local log_file
-  log_file="$(mktemp /tmp/clone-XXXXXX.log)"
-  local args=(git clone --progress $filter)
-  [ -n "$br" ] && args+=(-b "$br")
-  args+=("$url" "$dir")
-  log "   ⤓ $(basename "$url") -> $dir"
-  if ! retry 1 3 "${args[@]}" >"$log_file" 2>&1; then
-    echo "--- git clone 失败，完整日志 ---" >&2
-    cat "$log_file" >&2
-    echo "-----------------------------------" >&2
+    # clone <url> <dest> [branch] [filter]
+    local url="$1" dir="$2" br="${3:-}" filter="${4:---depth=1}"
+
+    # 目录里含 .git 才算"已克隆"，半成品目录清掉重来
+    if [ -d "$dir/.git" ]; then
+        log "  ↷ 已存在，跳过: $dir"
+        return 0
+    fi
+    rm -rf "$dir"
+
+    local log_file
+    log_file="$(mktemp /tmp/clone-XXXXXX.log)"
+
+    local args=(git clone --progress $filter)
+    [ -n "$br" ] && args+=(-b "$br")
+    args+=("$url" "$dir")
+
+    log "  ⤓ $(basename "$url") -> $dir"
+
+    if ! retry 1 3 "${args[@]}" >"$log_file" 2>&1; then
+        echo "--- git clone 失败，完整日志 ---" >&2
+        cat "$log_file" >&2
+        echo "-----------------------------------" >&2
+        rm -f "$log_file"
+        return 1
+    fi
     rm -f "$log_file"
-    return 1
-  fi
-  rm -f "$log_file"
-  if [ ! -f "$dir/Makefile" ]; then
-    log "   ⚠ $dir 无根 Makefile，视为源仓库/子包容器"
-  fi
-  local commit
-  commit=$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-  log "   ✅ $(basename "$dir") @ ${commit}"
+
+    if [ ! -f "$dir/Makefile" ]; then
+        log "  ⚠ $dir 无根 Makefile，视为源仓库/子包容器"
+    fi
+
+    local commit
+    commit=$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+    log "  ✅ $(basename "$dir") @ ${commit}"
 }
 
 # ================================================================
@@ -122,23 +131,27 @@ clone() {
 #   4) 兜底：aarch64（040G-mf/md = Airoha AN7581，恒为 ARM64）
 # ================================================================
 detect_target_arch() {
-  local arch=""
-  # 1) 本机机型 config 优先（避免扫到其他机型的配置）
-  if [ -f "$MACHINE_CONFIG" ]; then
-    arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' "$MACHINE_CONFIG" 2>/dev/null || true)"
-    [ -n "$arch" ] && { echo "$arch"; return; }
-  fi
-  # 2) 根目录 .config
-  if [ -f .config ]; then
-    arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' .config 2>/0" 2>/dev/null || true)"
-    [ -n "$arch" && { echo "$arch"; return; }
-  fi
-  # 3) configs/ 全局扫描
-  if [ -d configs ]; then
-    arch="$(grep -rhoP 'CONFIG_ARCH="\K[^"]+' configs/ 2>/dev/null | sort -u | head -1 || true)"
-    [ -n "$arch" ] && { echo "$arch"; return; }
-  fi
-  echo "aarch64"
+    local arch=""
+
+    # 1) 本机机型 config 优先（避免扫到其他机型的配置）
+    if [ -f "$MACHINE_CONFIG" ]; then
+        arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' "$MACHINE_CONFIG" 2>/dev/null || true)"
+        [ -n "$arch" ] && { echo "$arch"; return; }
+    fi
+
+    # 2) 根目录 .config
+    if [ -f .config ]; then
+        arch="$(grep -oP 'CONFIG_ARCH="\K[^"]+' .config 2>/dev/null || true)"
+        [ -n "$arch" ] && { echo "$arch"; return; }
+    fi
+
+    # 3) configs/ 全局扫描
+    if [ -d configs ]; then
+        arch="$(grep -rhoP 'CONFIG_ARCH="\K[^"]+' configs/ 2>/dev/null | sort -u | head -1 || true)"
+        [ -n "$arch" ] && { echo "$arch"; return; }
+    fi
+
+    echo "aarch64"
 }
 
 # ================================================================
@@ -150,17 +163,20 @@ detect_target_arch() {
 # 优先读本机机型 config，读不到再全局扫描（取最大版本）。
 # ================================================================
 detect_target_kver() {
-  local kver=""
-  if [ -f "$MACHINE_CONFIG" ]; then
-    kver="$(grep -oP 'CONFIG_LINUX_\K\d+_\d+(?==y)' "$MACHINE_CONFIG" 2>/dev/null | head -1 | tr '_' '.' || true)"
-    [ -n "$kver" ] && { echo "$kver"; return; }
-  fi
-  "   3) configs/ 全局扫描
-  if [ -d configs ]; then
-    kver="$(grep -rhoP 'CONFIG_LINUX_\K\d+_\d+(?==y)' configs/ 2>/dev/null \
-      | tr '_' '.' | sort -V | tail -1 || true)"
-  fi
-  echo "$kver"
+    local kver=""
+
+    if [ -f "$MACHINE_CONFIG" ]; then
+        kver="$(grep -oP 'CONFIG_LINUX_\K\d+_\d+(?==y)' "$MACHINE_CONFIG" 2>/dev/null | head -1 | tr '_' '.' || true)"
+        [ -n "$kver" ] && { echo "$kver"; return; }
+    fi
+
+    # 3) configs/ 全局扫描
+    if [ -d configs ]; then
+        kver="$(grep -rhoP 'CONFIG_LINUX_\K\d+_\d+(?==y)' configs/ 2>/dev/null \
+                 | tr '_' '.' | sort -V | tail -1 || true)"
+    fi
+
+    echo "$kver"
 }
 
 # ================================================================
@@ -174,23 +190,23 @@ group "克隆插件仓库（共 ${#PKG_LIST[@]} 项清单）"
 ENABLED_COUNT=0
 FAILED_PKGS=()
 for entry in "${PKG_LIST[@]}"; do
-  IFS='|' read -r name enabled url branch <<<"$entry"
-  if [ "$enabled" != "true" ]; then
-    log "   ⊘ $name 未启用"
-    continue
-  fi
-  ENABLED_COUNT=$((ENABLED_COUNT + 1))
-  if ! clone "$url" "$PKG_DIR/$name" "$branch"; then
-    FAILED_PKGS+=("$name")
-    echo "::error::克隆失败: $name ($url)"
-  fi
+    IFS='|' read -r name enabled url branch <<<"$entry"
+    if [ "$enabled" != "true" ]; then
+        log "  ⊘ $name 未启用"
+        continue
+    fi
+    ENABLED_COUNT=$((ENABLED_COUNT + 1))
+    if ! clone "$url" "$PKG_DIR/$name" "$branch"; then
+        FAILED_PKGS+=("$name")
+        echo "::error::克隆失败: $name ($url)"
+    fi
 done
 endgroup
 
 # 特殊处理：passwall 仓库里嵌套了 luci-app-passwall2，需要剔除
 if [ "$ADD_PASSWALL" = "true" ] && [ -d "$PKG_DIR/openwrt-passwall/luci-app-passwall2" ]; then
-  rm -rf "$PKG_DIR/passwall/luci-app-passwall2"
-  log "   ✂ 已剔除 luci-app-passwall2"
+    rm -rf "$PKG_DIR/openwrt-passwall/luci-app-passwall2"
+    log "  ✂ 已剔除 luci-app-passwall2"
 fi
 
 (( ${#FAILED_PKGS[@]} == 0 )) || die "以下插件克隆失败: ${FAILED_PKGS[*]}"
@@ -198,13 +214,13 @@ fi
 group "清理重复嵌套目录"
 # 个别仓库会在根目录 + 同名子目录里各放一份，会把扫描打断。
 while IFS= read -r mkfile; do
-  pkg_dir="$(dirname "$mkfile")"
-  pkg_name="$(basename "$pkg_dir")"
-  nested="$pkg_dir/$pkg_name"
-  if [ -d "$nested" && [ -f "$nested/Makefile" ]; then
-    rm -rf "$nested"
-    log "   ✂ 已移除重复嵌套目录: $pkg_name/$pkg_name"
-  fi
+    pkg_dir="$(dirname "$mkfile")"
+    pkg_name="$(basename "$pkg_dir")"
+    nested="$pkg_dir/$pkg_name"
+    if [ -d "$nested" ] && [ -f "$nested/Makefile" ]; then
+        rm -rf "$nested"
+        log "  ✂ 已移除重复嵌套目录: $pkg_name/$pkg_name"
+    fi
 done < <(find "$PKG_DIR" -mindepth 2 -maxdepth 2 -type f -name Makefile)
 endgroup
 
@@ -214,18 +230,19 @@ endgroup
 #   defconfig 会把 .config 里的 =y 静默剔除
 #
 # QiuSimons 仓库结构（容器无根 Makefile，子包带 Makefile）：
-#   dae/ honk/ luci-app-daeuniverse/
+#   dae/  honk/  luci-app-daeuniverse/
 # 注意子包 luci-app-daeuniverse 与仓库同名，因此容器必须用
 # 临时目录名 clone，子包搬完后删容器，避免"mv 目录进自身"冲突。
 # ================================================================
 group "集成 luci-app-daeuniverse（覆盖 feeds 中的 dae / honk）"
-rm -rf feeds/luci/applications/lui-app-dae feeds/luci/applications/luci-app-honk
+rm -rf feeds/luci/applications/luci-app-dae feeds/luci/applications/luci-app-honk
 rm -rf feeds/packages/net/dae feeds/packages/net/honk
 rm -rf package/feeds/*/dae package/feeds/*/honk \
        package/feeds/*/luci-app-dae package/feeds/*/luci-app-honk
+
 SRC="$PKG_DIR/.daeuniverse-src"
 rm -rf "$SRC"
-clone https://.QiuSimons/luci-app-daeuniverse.git "$SRC" "" --depth=1
+clone https://github.com/QiuSimons/luci-app-daeuniverse.git "$SRC" "" --depth=1
 
 # ------------------------------------------------------------------
 # buildroot 只扫 package/<feed>/<pkg>/Makefile 三层深度，
@@ -234,19 +251,19 @@ clone https://.QiuSimons/luci-app-daeuniverse.git "$SRC" "" --depth=1
 promoted=0
 PROMOTED_NAMES=()
 for sub in "$SRC"/*/; do
-  sub="${sub%/}"
-  name="$(basename "$sub")"
-  case "$name" in .*) continue ;; esac        # 跳过隐藏目录
-  [ -f "$sub/Makefile" ] || continue
-  rm -rf "$PKG_DIR/$name"
-  mv "$sub" "$PKG_DIR/$name"
-  log "   ⇪ 提升子包: $name"
-  PROMOTED_NAMES+=("$name")
-  promoted=$((promoted + 1))
+    sub="${sub%/}"
+    name="$(basename "$sub")"
+    case "$name" in .*) continue ;; esac   # 跳过隐藏目录
+    [ -f "$sub/Makefile" ] || continue
+    rm -rf "$PKG_DIR/$name"
+    mv "$sub" "$PKG_DIR/$name"
+    log "  ⇪ 提升子包: $name"
+    PROMOTED_NAMES+=("$name")
+    promoted=$((promoted + 1))
 done
 (( promoted > 0 )) || die "daeuniverse 仓库未找到任何带 Makefile 的子包，仓库结构可能已变"
 rm -rf "$SRC"
-log "   ✅ 子包提升完成: ${PROMOTED_NAMES[*]}（临时容器已清理）"
+log "  ✅ 子包提升完成: ${PROMOTED_NAMES[*]}（临时容器已清理）"
 endgroup
 
 # ------------------------------------------------------------------
@@ -256,33 +273,33 @@ endgroup
 # ------------------------------------------------------------------
 FLOWCONE_INTEGRATED=false
 if [ "$ADD_FLOWCONE" = "true" ]; then
-  group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
-  if [ ! -d "$PKG_DIR/flowcone" ]; then
-    SRC_FC="$PKG_DIR/.flowcone-src"
-    rm -rf "$SRC_FC"
-    clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
-    for sub in flowcone nat6 luci-app-flowcone; do
-      [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
-        || die "FlowCone 仓库结构已变：openwrt/$sub/Makefile 缺失"
-      rm -rf "$PKG_DIR/$sub"
-      cp -r "$SRC_FC/openwrt/$guard
-    done
-    rm -rf "$SRC_FC"
-    log "   ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
-    log "   ⚠ 提醒：FlowCone 与 PPE 硬件加速互斥，uci-defaults 忋须关闭 flow_offloading_hw"
-  fi
-  FLOWCONE_INTEGRATED=true
-  endgroup
-else
-  log "   ⊘ FlowCone 未启用（默认走 nft fullcone + PPE 硬件加速路线）"
-  # 防御：万一之前 CI 缓存/工作区残留了 FlowCone 目录而本次已关闭，
-  # 清理掉，避免"包在索引里但 config 没选"的歧义
-  for sub in flowcone nat6 luci-app-flowcone; do
-    if [ -d "$PKG_DIR/$sub" ]; then
-      rm -rf "$PKG_DIR/$sub"
-      log "   ✂ 已清理残留 FlowCone 包目录: $sub"
+    group "集成 FlowCone（eBPF Full-Cone NAT 三件套）"
+    if [ ! -d "$PKG_DIR/flowcone" ]; then
+        SRC_FC="$PKG_DIR/.flowcone-src"
+        rm -rf "$SRC_FC"
+        clone https://github.com/QiuSimons/FlowCone.git "$SRC_FC" "" --depth=1
+        for sub in flowcone nat6 luci-app-flowcone; do
+            [ -f "$SRC_FC/openwrt/$sub/Makefile" ] \
+                || die "FlowCone 仓库结构已变：openwrt/$sub/Makefile 缺失"
+            rm -rf "$PKG_DIR/$sub"
+            cp -r "$SRC_FC/openwrt/$sub" "$PKG_DIR/$sub"
+        done
+        rm -rf "$SRC_FC"
+        log "  ✅ FlowCone 三件套已就位: flowcone nat6 luci-app-flowcone"
+        log "  ⚠ 提醒：FlowCone 与 PPE 硬件加速互斥，uci-defaults 必须关闭 flow_offloading_hw"
     fi
-  done
+    FLOWCONE_INTEGRATED=true
+    endgroup
+else
+    log "  ⊘ FlowCone 未启用（默认走 nft fullcone + PPE 硬件加速路线）"
+    # 防御：万一之前 CI 缓存/工作区残留了 FlowCone 目录而本次已关闭，
+    # 清理掉，避免"包在索引里但 config 没选"的歧义
+    for sub in flowcone nat6 luci-app-flowcone; do
+        if [ -d "$PKG_DIR/$sub" ]; then
+            rm -rf "$PKG_DIR/$sub"
+            log "  ✂ 已清理残留 FlowCone 包目录: $sub"
+        fi
+    done
 fi
 
 # ------------------------------------------------------------------
@@ -290,8 +307,8 @@ fi
 # （含 rc / pre-release），按固件目标架构 + 内核版本匹配 tarball，带版本缓存。
 #
 # 机制：files/honk-core.bin 存在且无 .stamp 时，build_honk_core.sh
-#   会检测到并 exit 0，完全跳过 zig/bpf-linker/rust 编译；
-#   随后 Makefile 自动将其安装为 /usr/bin/honk-core
+# 会检测到并 exit 0，完全跳过 zig/bpf-linker/rust 编译；
+# 随后 Makefile 自动将其安装为 /usr/bin/honk-core
 #
 # ⚠ 本次新增：下载完成后直接补丁 build_honk_core.sh，
 #   "预放 bin 存在即放行"，彻底短路 stale/版本校验，杜绝 zig not found。
@@ -303,35 +320,37 @@ HONK_OUT="$HONK_DIR/files/honk-core.bin"
 # --- 1. 推断固件目标架构 + 内核版本 ---
 HONK_ARCH="$(detect_target_arch)"
 case "$HONK_ARCH" in
-  aarch64|x86_64) ;;  # release 里仅提供这两种 musl target
-  *) log "   ⚠ 推断出架构 $HONK_ARCH 无对应 release，回退 aarch64"; HONK_ARCH="aarch64" ;;
+    aarch64|x86_64) ;;   # release 里仅提供这两种 musl target
+    *) log "  ⚠ 推断出架构 $HONK_ARCH 无对应 release，回退 aarch64"; HONK_ARCH="aarch64" ;;
 esac
+
 KVER="$(detect_target_kver)"
 
 # 版本缓存标记按架构命名，避免同仓库出多架构固件时缓存互相污染
 HONK_VER_FILE="$HONK_DIR/files/.honk-version-${HONK_ARCH}"
 
 if [ -s "$HONK_OUT" ] && [ -f "$HONK_VER_FILE" ]; then
-  log "   ↷ honk-core.bin 已存在（缓存版本 $(cat "$HONK_VER_FILE")），跳过查询与下载"
-  HONK_TAG="$(cat "$HONK_VER_FILE")"
+    log "  ↷ honk-core.bin 已存在（缓存版本 $(cat "$HONK_VER_FILE")），跳过查询与下载"
+    HONK_TAG="$(cat "$HONK_VER_FILE")"
 else
-  group "预放 honk-core.bin（自动获取最新 release）"
-  log "   🎯 固件目标架构: $HONK_ARCH"
-  log "   🎯 固件内核大版本: ${KVER:-未知（走默认优先级 6.12 → 6.6）}"
+    group "预放 honk-core.bin（自动获取最新 release）"
+    log "  🎯 固件目标架构: $HONK_ARCH"
+    log "  🎯 固件内核大版本: ${KVER:-未知（走默认优先级 6.12 → 6.6）}"
 
-  # --- 2. 查询最新 release（含 pre-release / rc）---
-  API_URL="https://api.github.com/repos/${HONK_REPO}/releases?per_page=5"
-  AUTH_ARGS=()
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    AUTH_ARGS=(-H "Authorization: Bearer $GITHUB_TOKEN")
-  elif [ -n "${GH_TOKEN:-}" ]; then
-    AUTH_ARGS=(-H "Authorization: Bearer $GH_TOKEN")
-  fi
-  JSON="$(retry 1 3 curl -fsSL "${AUTH_ARGS[@]}" "$API_URL")" \
-    || die "GitHub API 请求失败: $API_URL"
+    # --- 2. 查询最新 release（含 pre-release / rc）---
+    API_URL="https://api.github.com/repos/${HONK_REPO}/releases?per_page=5"
+    AUTH_ARGS=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        AUTH_ARGS=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    elif [ -n "${GH_TOKEN:-}" ]; then
+        AUTH_ARGS=(-H "Authorization: Bearer $GH_TOKEN")
+    fi
 
-  # --- 3. 解析 JSON（python 落盘独立文件，避免 stdout/IFS 歧义）---
-  cat > /tmp/honk_parse.py <<'PYEOF'
+    JSON="$(retry 1 3 curl -fsSL "${AUTH_ARGS[@]}" "$API_URL")" \
+        || die "GitHub API 请求失败: $API_URL"
+
+    # --- 3. 解析 JSON（python 落盘独立文件，避免 stdout/IFS 歧义）---
+    cat > /tmp/honk_parse.py <<'PYEOF'
 import sys, json
 api_file, arch, kver = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(api_file) as f:
@@ -347,17 +366,21 @@ def kver_tuple(s):
 def pick(pred):
     for a in rel.get("assets", []):
         n = a["name"]
-        if ( "honk-core" in n and arch in n
-             and n.endswith(".tar.gz") and pred(n) ):
+        if (
+            "honk-core" in n and arch in n and n.endswith(".tar.gz") and pred(n)
+        ):
             return a["browser_download_url"]
     return ""
 
 url = ""
 if kver:
     try:
-        if kver_tuple(kver) >= (6, 12): order = ("6.12", "6.6")
-        elif kver_tuple(kver) >= (6, 6): order = ("6.6", "6.12")
-        else: order = ("6.12", "6.6")
+        if kver_tuple(kver) >= (6, 12):
+            order = ("6.12", "6.6")
+        elif kver_tuple(kver) >= (6, 6):
+            order = ("6.6", "6.12")
+        else:
+            order = ("6.12", "6.6")
     except ValueError:
         order = ("6.12", "6.6")
 else:
@@ -365,46 +388,56 @@ else:
 
 for kv in order:
     url = pick(lambda n, kv=kv: "-{}-".format(kv) in n)
-    if url: break
+    if url:
+        break
 
 # 兜底任意 -full 变体
 if not url:
     url = pick(lambda n: "-full" in n)
 
-with open("/tmp/honk_tag.txt", "w") as f: f.write(tag)
-with open("/tmp/honk_url.txt", "w") as f: f.write(url or "")
+with open("/tmp/honk_tag.txt", "w") as f:
+    f.write(tag)
+with open("/tmp/honk_url.txt", "w") as f:
+    f.write(url or "")
 PYEOF
-  printf '%s' "$JSON" > /tmp/honk_releases.json
-  python3 /tmp/honk_parse.py /tmp/honk_releases.json "$HONK_ARCH" "$KVER" \
-    || die "GitHub API 返回的 release 列表为空或解析失败"
-  HONK_TAG="$(cat /tmp/honk_tag.txt)"
-  HONK_URL="$(cat /tmp/honk_url.txt)"
-  [ -n "$HONK_TAG" ] || die "GitHub API 解析失败：未取得 release tag"
-  [ -n "$HONK_URL" ] || die "release ${HONK_TAG} 中未找到 ${HONK_ARCH}（内核 ${KVER:-任意}）的 honk-core tarball"
-  log "   ⤓ 最新版本: $HONK_TAG"
 
-  # --- 4. 下载 + 提取 + 架构硬校验 ---
-  log "   ⤓ 下载: $(basename "$HONK_URL")"
-  retry 1 3 curl -fSL --retry 3 -o /tmp/honk-core.tar.gz "$HONK_URL"
-  rm -rf /tmp/honkpkg && mkdir -p /tmp/honkpkg
-  tar -xzf /tmp/honk-core.tar.gz -C /tmp/honkpkg
-  core="$(find /tmp/honkpkg -type f -name honk-core -print -quit)"
-  [ -n "$core" ] || die "tarball 内未找到 honk-core，release 结构可能已变"
+    printf '%s' "$JSON" > /tmp/honk_releases.json
+    python3 /tmp/honk_parse.py /tmp/honk_releases.json "$HONK_ARCH" "$KVER" \
+        || die "GitHub API 返回的 release 列表为空或解析失败"
 
-  # 架构不符直接 die（预放模式下这是最后一道防线）
-  if command -v file >/dev/null 2>&1; then
-    file "$core" | grep -qi "$HONK_ARCH" \
-      || die "二进制架构校验失败：$(file -b "$core") 不含 $HONK_ARCH"
-  fi
-  mkdir -p "$HONK_DIR/files"
-  install -m 0755 "$core" "$HONK_OUT"
+    HONK_TAG="$(cat /tmp/honk_tag.txt)"
+    HONK_URL="$(cat /tmp/honk_url.txt)"
+    [ -n "$HONK_TAG" ] || die "GitHub API 解析失败：未取得 release tag"
+    [ -n "$HONK_URL" ] || die "release ${HONK_TAG} 中未找到 ${HONK_ARCH}（内核 ${KVER:-任意}）的 honk-core tarball"
 
-  # 关键：删除 stamp，确保走"no stamp → skip"分支
-  rm -f "$HONK_DIR/files/honk-core.bin.stamp" "$HONK_DIR/files/.honk-core-stamp"
-  # 写入版本缓存标记
-  echo "$HONK_TAG" > "$HONK_VER_FILE"
-  log "   ✅ 已预放 honk-core.bin @ $HONK_TAG ($(du -h "$HONK_OUT" | cut -f1))"
-  endgroup
+    log "  ⤓ 最新版本: $HONK_TAG"
+
+    # --- 4. 下载 + 提取 + 架构硬校验 ---
+    log "  ⤓ 下载: $(basename "$HONK_URL")"
+    retry 1 3 curl -fSL --retry 3 -o /tmp/honk-core.tar.gz "$HONK_URL"
+
+    rm -rf /tmp/honkpkg && mkdir -p /tmp/honkpkg
+    tar -xzf /tmp/honk-core.tar.gz -C /tmp/honkpkg
+    core="$(find /tmp/honkpkg -type f -name honk-core -print -quit)"
+    [ -n "$core" ] || die "tarball 内未找到 honk-core，release 结构可能已变"
+
+    # 架构不符直接 die（预放模式下这是最后一道防线）
+    if command -v file >/dev/null 2>&1; then
+        file "$core" | grep -qi "$HONK_ARCH" \
+            || die "二进制架构校验失败：$(file -b "$core") 不含 $HONK_ARCH"
+    fi
+
+    mkdir -p "$HONK_DIR/files"
+    install -m 0755 "$core" "$HONK_OUT"
+
+    # 关键：删除 stamp，确保走"no stamp → skip"分支
+    rm -f "$HONK_DIR/files/honk-core.bin.stamp" "$HONK_DIR/files/.honk-core-stamp"
+
+    # 写入版本缓存标记
+    echo "$HONK_TAG" > "$HONK_VER_FILE"
+
+    log "  ✅ 已预放 honk-core.bin @ $HONK_TAG ($(du -h "$HONK_OUT" | cut -f1))"
+    endgroup
 fi
 
 # ------------------------------------------------------------------
@@ -416,24 +449,28 @@ fi
 group "补丁 build_honk_core.sh：跳过预放二进制校验"
 BUILD_SH="$HONK_DIR/build_honk_core.sh"
 [ -f "$BUILD_SH" ] || die "未找到 $BUILD_SH，honk 包结构可能已变"
+
 python3 - "$BUILD_SH" <<'PYEOF'
 import sys
 p = sys.argv[1]
 with open(p) as f:
     lines = f.read().split('\n')
+
 if not lines[0].startswith('#!'):
     sys.exit("build_honk_core.sh 无 shebang，结构异常")
+
 guard = '''
 # --- patched by diy-part1.sh: skip stale/version check for prebuilt binary ---
 if [ "${1:-}" = "--if-needed" ] || [ "${1:-}" = "--needed" ]; then
     target="${@: -1}"
-    if [ -s "$target" ] && [ -x "$target" ] && file "$target" 2>/dev/null | grep -qi aarch64\|x86_64; then
+    if [ -s "$target" ] && [ -x "$target" ] && file "$target" 2>/dev/null | grep -qi 'aarch64\\|x86_64'; then
         echo "==> prebuilt honk-core.bin present, skipping rebuild/version check"
         exit 0
     fi
 fi
 # --- end patch ---
 '''
+
 if 'patched by diy-part1.sh' not in '\n'.join(lines):
     lines.insert(1, guard)
     with open(p, 'w') as f:
@@ -443,27 +480,27 @@ else:
     print("already patched, skip")
 PYEOF
 chmod +x "$BUILD_SH"
-log "   ✅ build_honk_core.sh 已补丁：预放 bin 存在即跳过编译"
+log "  ✅ build_honk_core.sh 已补丁：预放 bin 存在即跳过编译"
 endgroup
 
 # ------------------------------------------------------------------
 # PKG_HASH 大写 SKIP 占位改为小写 skip（scripts/download.pl 只识别小写）。
 # ------------------------------------------------------------------
 if [ -d "$PKG_DIR/luci-app-daeuniverse" ] || [ -d "$PKG_DIR/honk" ] || [ -d "$PKG_DIR/dae" ]; then
-  group "修正 daeuniverse 家族 Makefile 哈希占位"
-  hash_patched=0
-  for dir in "$PKG_DIR/luci-app-daeuniverse" "$PKG_DIR/honk" "$PKG_DIR/dae"; do
-    [ -d "$dir" ] || continue
-    while IFS= read -r -d '' mkfile; do
-      if grep -qE '^[[:space:]]*PKG_(HASH|MIRROR_HASH)[[:space:]]*:?=[[:space:]]*SKIP[[:space:]]*$' "$mkfile"; then
-        sed -i -E 's/^([[:space:]]*PKG_(HASH|MIRROR_HASH)[[:space:]]*:?=[[:space:]]*)SKIP[[:space:]]$/\1skip/' "$mkfile"
-        log "   ✏ 修正 $(basename "$(dirname "$mkfile")")/Makefile：PKG_*HASH SKIP → skip"
-        hash_patched=$((hash_patched + 1))
-      fi
-    done < <(find "$dir" -type f -name Makefile -print0)
-  done
-  log "   ✅ Makefile 哈希占位修正: ${hash_patched} 处"
-  endgroup
+    group "修正 daeuniverse 家族 Makefile 哈希占位"
+    hash_patched=0
+    for dir in "$PKG_DIR/luci-app-daeuniverse" "$PKG_DIR/honk" "$PKG_DIR/dae"; do
+        [ -d "$dir" ] || continue
+        while IFS= read -r -d '' mkfile; do
+            if grep -qE '^[[:space:]]*PKG_(HASH|MIRROR_HASH)[[:space:]]*:?=[[:space:]]*SKIP[[:space:]]*$' "$mkfile"; then
+                sed -i -E 's/^([[:space:]]*PKG_(HASH|MIRROR_HASH)[[:space:]]*:?=[[:space:]]*)SKIP[[:space:]]$/\1skip/' "$mkfile"
+                log "  ✏ 修正 $(basename "$(dirname "$mkfile")")/Makefile：PKG_*HASH SKIP → skip"
+                hash_patched=$((hash_patched + 1))
+            fi
+        done < <(find "$dir" -type f -name Makefile -print0)
+    done
+    log "  ✅ Makefile 哈希占位修正: ${hash_patched} 处"
+    endgroup
 fi
 
 group "重建包索引"
@@ -473,71 +510,73 @@ rm -f tmp/info/.scan-packageinfo.stamp tmp/info/.scan-targetinfo.stamp
 rm -f tmp/.config-package.in tmp/.config-target.in
 make -s prepare-tmpinfo OPENWRT_BUILD= 2>&1 | tail -5 || true
 [ -s "$PKGINFO" ] || die "$PKGINFO 为空，prepare-tmpinfo 失败"
-log "   ✅ tmp/.packageinfo 共 $(grep -c '^Package: ' "$PKGINFO") 个包"
+log "  ✅ tmp/.packageinfo 共 $(grep -c '^Package: ' "$PKGINFO") 个包"
 endgroup
 
 group "包索引校验"
 INDEX_MISS=()
 for d in "$PKG_DIR"/*; do
-  [ -d "$d" ] || continue
-  n="$(basename "$d")"
-  [ -f "$d/Kconfig" ] || [ -f "$d/Makefile" ] || { log "   ⊘ $n（无根 Makefile，跳过）"; continue; }
-  if grep -qx "Package: $n" "$PKGINFO"; then
-    log "   ✅ $n"
-  else
-    log "   ❌ $n 未进索引"
-    INDEX_MISS+=("$n")
-    for f in "logs/package/$n/dump.txt" "logs/package/custom/$n/dump.txt"; do
-      [ -f "$f" ] && { echo "===== $f ====="; tail -25 "$f"; }
-    done
-  fi
+    [ -d "$d" ] || continue
+    n="$(basename "$d")"
+    [ -f "$d/Kconfig" ] || [ -f "$d/Makefile" ] || { log "  ⊘ $n（无根 Makefile，跳过）"; continue; }
+    if grep -qx "Package: $n" "$PKGINFO"; then
+        log "  ✅ $n"
+    else
+        log "  ❌ $n 未进索引"
+        INDEX_MISS+=("$n")
+        for f in "logs/package/$n/dump.txt" "logs/package/custom/$n/dump.txt"; do
+            [ -f "$f" ] && { echo "===== $f ====="; tail -25 "$f"; }
+        done
+    fi
 done
 endgroup
 
 group "必装插件硬校验"
 CRITICAL_PKGS=(luci-app-airoha-npu)
 if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
-  CRITICAL_PKGS+=(flowcone nat6 luci-app-flowcone)
+    CRITICAL_PKGS+=(flowcone nat6 luci-app-flowcone)
 fi
+
 [ -f feeds/luci/luci.mk ] || die "feeds/luci/luci.mk 缺失，LuCI app 无法解析"
+
 HARD_MISS=()
 for r in "${CRITICAL_PKGS[@]}"; do
-  grep -qx "Package: $r" "$PKGINFO" || HARD_MISS+=("$r")
+    grep -qx "Package: $r" "$PKGINFO" || HARD_MISS+=("$r")
 done
 if (( ${#HARD_MISS[@]} > 0 )); then
-  for m in "${HARD_MISS[@]}"; do
-    echo "::error::必装插件 $m 未进索引，defconfig 会静默剔除 =y"
-  done
-  exit 1
+    for m in "${HARD_MISS[@]}"; do
+        echo "::error::必装插件 $m 未进索引，defconfig 会静默剔除 =y"
+    done
+    exit 1
 fi
-log "   ✅ 必装插件全部就绪: ${CRITICAL_PKGS[*]}"
+log "  ✅ 必装插件全部就绪: ${CRITICAL_PKGS[*]}"
 
 DAEU_FAMILY=(luci-app-daeuniverse dae honk)
 FAM_MISS=()
 for r in "${DAEU_FAMILY[@]}"; do
-  grep -qx "Package: $r" "$PKGINFO" || FAM_MISS+=("$r")
+    grep -qx "Package: $r" "$PKGINFO" || FAM_MISS+=("$r")
 done
 if (( ${#FAM_MISS[@]} > 0 )); then
-  for m in "${FAM_MISS[@]}"; do
-    echo "::error::daeuniverse 家族包 $m 未进索引（检查目录名 / Makefile 位置 / 子包提升）"
-  done
+    for m in "${FAM_MISS[@]}"; do
+        echo "::error::daeuniverse 家族包 $m 未进索引（检查目录名 / Makefile 位置 / 子包提升）"
+    done
 fi
-log "   ✅ daeuniverse 家族包就绪: ${DAEU_FAMILY[*]}"
+log "  ✅ daeuniverse 家族包就绪: ${DAEU_FAMILY[*]}"
 
 if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
-  FC_MISS=()
-  for r in flowcone nat6 luci-app-flowcone; do
-    grep -qx "Package: $r" "$PKGINFO" || FC_MISS+=("$r")
-  done
-  if (( ${#FC_MISS[@]} > 0 )); then
-    for m in "${FC_MISS[@]}"; do
-      echo "::error::FlowCone 家族包 $m 未进索引"
+    FC_MISS=()
+    for r in flowcone nat6 luci-app-flowcone; do
+        grep -qx "Package: $r" "$PKGINFO" || FC_MISS+=("$r")
     done
-    exit 1
-  fi
-  log "   ✅ FlowCone 家族包就绪"
+    if (( ${#FC_MISS[@]} > 0 )); then
+        for m in "${FC_MISS[@]}"; do
+            echo "::error::FlowCone 家族包 $m 未进索引"
+        done
+        exit 1
+    fi
+    log "  ✅ FlowCone 家族包就绪"
 else
-  log "   ⊘ FlowCone 家族未集成（nft fullcone + 确件加速路线）"
+    log "  ⊘ FlowCone 家族未集成（nft fullcone + 硬件加速路线）"
 fi
 endgroup
 
@@ -545,30 +584,30 @@ endgroup
 # 输出 GitHub Step Summary
 # ================================================================
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  HONK_VER_DISPLAY="${HONK_TAG:-}"
-  if [ -z "$HONK_VER_DISPLAY" ] && [ -f "$HONK_VER_FILE" ]; then
-    HONK_VER_DISPLAY="$(cat "$HONK_VER_FILE")（缓存）"
-  fi
-  {
-    echo "## diy-part1.sh 执行报告"
-    echo ""
-    echo "| 项目 | 值 |"
-    echo "|---|---|"
-    echo "| 启用插件 | ${ENABLED_COUNT} / ${#PKG_LIST[@]} |"
-    echo "| honk-core 目标架构 | ${HONK_ARCH} |"
-    echo "| honk-core 固件内核 | ${KVER:-未知} |"
-    echo "| honk-core 版本 | ${HONK_VER_DISPLAY:-未知} |"
-    echo "| build_honk_core.sh | 已补丁：预放 bin 直接放行，跳过 zig 编译 |"
-    echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
-    echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
-    echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
-    if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
-      echo "| FlowCone 家族 | ✅ 就绪（flowcone nat6 luci-app-flowcone）⚠ 需关硬件加速 |"
-    else
-      echo "| Full-Cone 路线 | nft fullcone 补丁 + PPE 硬件加速（FlowCone 未集成） |"
+    HONK_VER_DISPLAY="${HONK_TAG:-}"
+    if [ -z "$HONK_VER_DISPLAY" ] && [ -f "$HONK_VER_FILE" ]; then
+        HONK_VER_DISPLAY="$(cat "$HONK_VER_FILE")（缓存）"
     fi
-    echo "| 耗时 | $(( $(date +%s) - SCRIPT_START ))s |"
-  } >> "$GITHUB_STEP_SUMMARY"
+    {
+        echo "## diy-part1.sh 执行报告"
+        echo ""
+        echo "| 项目 | 值 |"
+        echo "|---|---|"
+        echo "| 启用插件 | ${ENABLED_COUNT} / ${#PKG_LIST[@]} |"
+        echo "| honk-core 目标架构 | ${HONK_ARCH} |"
+        echo "| honk-core 固件内核 | ${KVER:-未知} |"
+        echo "| honk-core 版本 | ${HONK_VER_DISPLAY:-未知} |"
+        echo "| build_honk_core.sh | 已补丁：预放 bin 直接放行，跳过 zig 编译 |"
+        echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
+        echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
+        echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
+        if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
+            echo "| FlowCone 家族 | ✅ 就绪（flowcone nat6 luci-app-flowcone）⚠ 需关硬件加速 |"
+        else
+            echo "| Full-Cone 路线 | nft fullcone 补丁 + PPE 硬件加速（FlowCone 未集成） |"
+        fi
+        echo "| 耗时 | $(( $(date +%s) - SCRIPT_START ))s |"
+    } >> "$GITHUB_STEP_SUMMARY"
 fi
 
 log "🎉 diy-part1.sh 执行完毕"
