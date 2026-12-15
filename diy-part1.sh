@@ -406,9 +406,6 @@ endgroup
 # ================================================================
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     HONK_VER_DISPLAY="${HONK_TAG:-}"
-    if [ -z "$HONK_VER_DISPLAY" ] && [ -f "$HONK_VER_FILE" ]; then
-        HONK_VER_DISPLAY="$(cat "$HONK_VER_FILE")（缓存）"
-    fi
     {
         echo "## diy-part1.sh 执行报告"
         echo ""
