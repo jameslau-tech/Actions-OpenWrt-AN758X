@@ -401,31 +401,4 @@ else
 fi
 endgroup
 
-# ================================================================
-# 输出 GitHub Step Summary
-# ================================================================
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    HONK_VER_DISPLAY="${HONK_TAG:-}"
-    {
-        echo "## diy-part1.sh 执行报告"
-        echo ""
-        echo "| 项目 | 值 |"
-        echo "|---|---|"
-        echo "| 启用插件 | ${ENABLED_COUNT} / ${#PKG_LIST[@]} |"
-        echo "| honk-core 目标架构 | ${HONK_ARCH} |"
-        echo "| honk-core 固件内核 | ${KVER:-未知} |"
-        echo "| honk-core 版本 | ${HONK_VER_DISPLAY:-未知} |"
-        echo "| build_honk_core.sh | 已补丁：预放 bin 直接放行，跳过 zig 编译 |"
-        echo "| 索引缺失 | ${INDEX_MISS[*]:-无} |"
-        echo "| 必装校验 | ✅ 通过（${CRITICAL_PKGS[*]}） |"
-        echo "| daeuniverse 家族 | ✅ 就绪（${DAEU_FAMILY[*]}） |"
-        if [ "$FLOWCONE_INTEGRATED" = "true" ]; then
-            echo "| FlowCone 家族 | ✅ 就绪（flowcone nat6 luci-app-flowcone）⚠ 需关硬件加速 |"
-        else
-            echo "| Full-Cone 路线 | nft fullcone 补丁 + PPE 硬件加速（FlowCone 未集成） |"
-        fi
-        echo "| 耗时 | $(( $(date +%s) - SCRIPT_START ))s |"
-    } >> "$GITHUB_STEP_SUMMARY"
-fi
-
 log "🎉 diy-part1.sh 执行完毕"
