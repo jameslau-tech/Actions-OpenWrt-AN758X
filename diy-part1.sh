@@ -441,49 +441,6 @@ PYEOF
 fi
 
 # ------------------------------------------------------------------
-# ★ 新增：补丁 build_honk_core.sh —— 短路版本/stale 校验
-# honk-core 是预编译 musl 静态二进制，无需与本地 honk-src 版本对齐。
-# 只要 --if-needed 的目标文件存在且可执行，脚本直接 exit 0，
-# 从而彻底杜绝 "Invalid or stale" → zig 编译 → "zig not found" 这条失败链路。
-# ------------------------------------------------------------------
-group "补丁 build_honk_core.sh：跳过预放二进制校验"
-BUILD_SH="$HONK_DIR/build_honk_core.sh"
-[ -f "$BUILD_SH" ] || die "未找到 $BUILD_SH，honk 包结构可能已变"
-
-python3 - "$BUILD_SH" <<'PYEOF'
-import sys
-p = sys.argv[1]
-with open(p) as f:
-    lines = f.read().split('\n')
-
-if not lines[0].startswith('#!'):
-    sys.exit("build_honk_core.sh 无 shebang，结构异常")
-
-guard = '''
-# --- patched by diy-part1.sh: skip stale/version check for prebuilt binary ---
-if [ "${1:-}" = "--if-needed" ] || [ "${1:-}" = "--needed" ]; then
-    target="${@: -1}"
-    if [ -s "$target" ] && [ -x "$target" ] && file "$target" 2>/dev/null | grep -qi 'aarch64\\|x86_64'; then
-        echo "==> prebuilt honk-core.bin present, skipping rebuild/version check"
-        exit 0
-    fi
-fi
-# --- end patch ---
-'''
-
-if 'patched by diy-part1.sh' not in '\n'.join(lines):
-    lines.insert(1, guard)
-    with open(p, 'w') as f:
-        f.write('\n'.join(lines))
-    print("patched:", p)
-else:
-    print("already patched, skip")
-PYEOF
-chmod +x "$BUILD_SH"
-log "  ✅ build_honk_core.sh 已补丁：预放 bin 存在即跳过编译"
-endgroup
-
-# ------------------------------------------------------------------
 # PKG_HASH 大写 SKIP 占位改为小写 skip（scripts/download.pl 只识别小写）。
 # ------------------------------------------------------------------
 if [ -d "$PKG_DIR/luci-app-daeuniverse" ] || [ -d "$PKG_DIR/honk" ] || [ -d "$PKG_DIR/dae" ]; then
