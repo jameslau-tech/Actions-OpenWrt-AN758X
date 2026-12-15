@@ -457,6 +457,11 @@ jobs:
           fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # Fix rust host build failure: force prebuilt CI LLVM instead of building LLVM from source
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/--ci false/--ci true/g' feeds/packages/lang/rust/Makefile
+            sed -i 's/download-ci-llvm=false/download-ci-llvm=true/g' feeds/packages/lang/rust/Makefile
+          fi
           # replace the openclash with latest version
           #rm -rf feeds/luci/applications/luci-app-openclash
           #git clone --depth=1 -b dev https://github.com/vernesong/OpenClash.git feeds/luci/applications/luci-app-openclash
@@ -635,6 +640,8 @@ jobs:
               for s in $DAEU_SWITCHES; do
                 echo "# CONFIG_${s} is not set" >> .config
               done
+              sed -i '/CONFIG_PACKAGE_rust/d; /CONFIG_RUST_/d' .config
+              echo '# CONFIG_PACKAGE_rust is not set' >> .config
               ;;
           esac
           echo "✅ 代理变体注入完成: $VARIANT"
